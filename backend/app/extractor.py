@@ -325,6 +325,13 @@ def _ytdlp_extract_info_sync(url: str, use_proxy: bool = True) -> dict[str, Any]
         code, msg = classify_ytdlp_error(combined)
         _log_diagnostic("analyze_ytdlp_error", code=code.value, use_proxy=use_proxy and bool(settings.validated_ytdlp_proxy), detail=msg)
         raise ExtractionError(msg, code=code) from exc
+    except ExtractionError:
+        raise
+    except Exception as exc:
+        combined = "\n".join([f"{type(exc).__name__}: {exc}", *capture_logger.messages])
+        code, msg = classify_ytdlp_error(combined)
+        _log_diagnostic("analyze_unexpected_error", code=code.value, exc_type=type(exc).__name__, detail=msg)
+        raise ExtractionError(msg, code=code) from exc
 
 
 async def analyze_url(raw_url: str) -> AnalyzeResponse:
@@ -680,6 +687,15 @@ def _download_with_ytdlp_sync(
         combined = "\n".join([str(exc), *capture_logger.messages])
         code, msg = classify_ytdlp_error(combined)
         _log_diagnostic("download_ytdlp_error", code=code.value, use_proxy=use_proxy and bool(settings.validated_ytdlp_proxy), detail=msg)
+        raise ExtractionError(msg, code=code) from exc
+    except (ExtractionCancelled, ExtractionError):
+        raise
+    except Exception as exc:
+        if cancel_event.is_set():
+            raise ExtractionCancelled() from exc
+        combined = "\n".join([f"{type(exc).__name__}: {exc}", *capture_logger.messages])
+        code, msg = classify_ytdlp_error(combined)
+        _log_diagnostic("download_unexpected_error", code=code.value, exc_type=type(exc).__name__, detail=msg)
         raise ExtractionError(msg, code=code) from exc
 
     # Locate downloaded file in job_dir
