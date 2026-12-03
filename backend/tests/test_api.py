@@ -24,6 +24,15 @@ def test_health_endpoint_does_not_expose_proxy_secret():
     assert "ytdlp_proxy" not in data
 
 
+def test_proxy_diagnostics_endpoint_redacts_secrets():
+    res = client.get("/api/diagnostics/proxy")
+    assert res.status_code == 200
+    data = res.json()
+    assert "proxy_configured" in data
+    assert "status" in data
+    assert "ytdlp_proxy" not in data
+
+
 def test_public_direct_mp4_analyze_and_extract():
     """Safe integration test using a publicly accessible direct MP4 sample."""
     sample_mp4 = "https://www.w3schools.com/html/mov_bbb.mp4"

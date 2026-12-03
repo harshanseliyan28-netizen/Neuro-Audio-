@@ -77,6 +77,9 @@ def test_scrub_sensitive_text():
 
 
 def test_classify_ytdlp_errors():
+    assert classify_ytdlp_error("HTTP Error 407: Proxy Authentication Required")[0] == ExtractionErrorCode.PROXY_AUTH_FAILED
+    assert classify_ytdlp_error("Unable to connect to proxy: tunnel connection failed")[0] == ExtractionErrorCode.PROXY_CONNECTION_REJECTED
+    assert classify_ytdlp_error("Proxy connection timed out")[0] == ExtractionErrorCode.PROXY_TIMEOUT
     assert classify_ytdlp_error("Sign in to confirm you're not a bot")[0] == ExtractionErrorCode.IP_BLOCKED
     assert classify_ytdlp_error("ERROR: HTTP Error 403: Forbidden")[0] == ExtractionErrorCode.IP_BLOCKED
     assert classify_ytdlp_error("ERROR: HTTP Error 401: Unauthorized")[0] == ExtractionErrorCode.AUTH_REQUIRED

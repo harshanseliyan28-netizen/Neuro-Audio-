@@ -40,6 +40,7 @@ from .models import (
     JobStatus,
     UploadResponse,
 )
+from .proxy_diag import run_proxy_diagnostics
 from .security import (
     SecurityValidationError,
     validate_public_url,
@@ -117,6 +118,11 @@ async def health_check() -> dict:
         "max_file_size_mb": settings.max_file_size_mb,
         "max_upload_size_mb": settings.max_upload_size_mb,
     }
+
+
+@app.get("/api/diagnostics/proxy")
+async def proxy_diagnostics() -> dict:
+    return await run_proxy_diagnostics()
 
 
 @app.post("/api/analyze", response_model=AnalyzeResponse)

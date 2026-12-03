@@ -32,7 +32,15 @@ from .security import (
 
 logger = logging.getLogger("neuro_audio.extractor")
 
-TRANSIENT_RETRY_CODES = {ExtractionErrorCode.NETWORK_ERROR}
+TRANSIENT_RETRY_CODES = {
+    ExtractionErrorCode.NETWORK_ERROR,
+    ExtractionErrorCode.PROXY_TIMEOUT,
+}
+PROXY_FALLBACK_CODES = {
+    ExtractionErrorCode.NETWORK_ERROR,
+    ExtractionErrorCode.PROXY_TIMEOUT,
+    ExtractionErrorCode.PROXY_CONNECTION_REJECTED,
+}
 
 
 class ExtractionCancelled(Exception):
@@ -86,10 +94,38 @@ class _YtdlpCaptureLogger:
 ProgressCallback = Callable[[JobStatus, float, str], Coroutine[Any, Any, None]]
 
 
+def _extract_http_status(raw: str) -> Optional[int]:
+    m = re.search(r"http\s+error\s+(\d{3})", raw, flags=re.IGNORECASE)
+    if m:
+        try:
+            return int(m.group(1))
+        except ValueError:
+            return None
+    return None
+
+
 def classify_ytdlp_error(raw: str) -> tuple[ExtractionErrorCode, str]:
     """Map raw yt-dlp stderr/exception text to a structured ExtractionErrorCode."""
     cleaned = _scrub(raw)
     msg = cleaned.lower()
+
+    if "407" in msg or "proxy authentication" in msg:
+        return (
+            ExtractionErrorCode.PROXY_AUTH_FAILED,
+            "Proxy authentication failed (HTTP 407). Verify YTDLP_PROXY credentials.",
+        )
+
+    if any(k in msg for k in ("unable to connect to proxy", "tunnel connection failed", "proxyerror", "cannot connect to proxy")):
+        return (
+            ExtractionErrorCode.PROXY_CONNECTION_REJECTED,
+            "The configured proxy rejected or could not establish the connection.",
+        )
+
+    if "proxy" in msg and any(k in msg for k in ("timed out", "timeout")):
+        return (
+            ExtractionErrorCode.PROXY_TIMEOUT,
+            "The configured proxy timed out while forwarding the request.",
+        )
 
     if any(k in msg for k in ("drm", "widevine", "playready", "fairplay", "encrypted")):
         return (
@@ -319,18 +355,39 @@ def _ytdlp_extract_info_sync(url: str, use_proxy: bool = True) -> dict[str, Any]
                 raise ExtractionError("No media metadata returned.", ExtractionErrorCode.UNKNOWN_ERROR)
             if "entries" in info and info["entries"]:
                 info = info["entries"][0]
+            _log_diagnostic(
+                "analyze_ytdlp_ok",
+                proxy_configured=bool(settings.validated_ytdlp_proxy),
+                ytdlp_proxy_applied="proxy" in ydl_opts,
+                extractor=info.get("extractor_key") or info.get("extractor"),
+            )
             return info
     except yt_dlp.utils.DownloadError as exc:
         combined = "\n".join([str(exc), *capture_logger.messages])
         code, msg = classify_ytdlp_error(combined)
-        _log_diagnostic("analyze_ytdlp_error", code=code.value, use_proxy=use_proxy and bool(settings.validated_ytdlp_proxy), detail=msg)
+        _log_diagnostic(
+            "analyze_ytdlp_error",
+            code=code.value,
+            proxy_configured=bool(settings.validated_ytdlp_proxy),
+            ytdlp_proxy_applied="proxy" in ydl_opts,
+            http_status=_extract_http_status(combined),
+            detail=msg,
+        )
         raise ExtractionError(msg, code=code) from exc
     except ExtractionError:
         raise
     except Exception as exc:
         combined = "\n".join([f"{type(exc).__name__}: {exc}", *capture_logger.messages])
         code, msg = classify_ytdlp_error(combined)
-        _log_diagnostic("analyze_unexpected_error", code=code.value, exc_type=type(exc).__name__, detail=msg)
+        _log_diagnostic(
+            "analyze_unexpected_error",
+            code=code.value,
+            proxy_configured=bool(settings.validated_ytdlp_proxy),
+            ytdlp_proxy_applied="proxy" in ydl_opts,
+            http_status=_extract_http_status(combined),
+            exc_type=type(exc).__name__,
+            detail=msg,
+        )
         raise ExtractionError(msg, code=code) from exc
 
 
@@ -356,7 +413,7 @@ async def analyze_url(raw_url: str) -> AnalyzeResponse:
                 if (
                     use_proxy
                     and settings.ytdlp_proxy_fallback_to_direct
-                    and exc.code == ExtractionErrorCode.NETWORK_ERROR
+                    and exc.code in PROXY_FALLBACK_CODES
                 ):
                     _log_diagnostic("analyze_proxy_fallback_direct", platform=platform)
                     use_proxy = False
@@ -750,7 +807,7 @@ async def execute_url_extraction(
                 if (
                     use_proxy
                     and settings.ytdlp_proxy_fallback_to_direct
-                    and exc.code == ExtractionErrorCode.NETWORK_ERROR
+                    and exc.code in PROXY_FALLBACK_CODES
                     and not cancel_event.is_set()
                 ):
                     _log_diagnostic("extract_proxy_fallback_direct")
