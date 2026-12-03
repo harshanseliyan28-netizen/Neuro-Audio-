@@ -43,6 +43,12 @@ ProgressCallback = Callable[[JobStatus, float, str], Coroutine[Any, Any, None]]
 
 def _friendly_ytdlp_error(raw: str) -> str:
     msg = raw.lower()
+    if "not a bot" in msg or "bot" in msg and "sign in" in msg:
+        return (
+            "The platform blocked this request from the cloud server's IP address "
+            "(anti-bot check). Try uploading a local video file, using a direct media URL, "
+            "or running Neuro Audio locally."
+        )
     if "drm" in msg or "widevine" in msg or "encrypted" in msg:
         return "This content is DRM-protected and cannot be extracted."
     if "sign in" in msg or "login" in msg or "cookies" in msg or "private" in msg or "403" in msg or "401" in msg:
