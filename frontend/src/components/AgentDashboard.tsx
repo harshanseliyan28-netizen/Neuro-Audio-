@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { SignInButton, SignUpButton } from "@clerk/clerk-react";
+import { SignInButton, SignUpButton } from "@clerk/react";
 import {
   Check,
   Copy,

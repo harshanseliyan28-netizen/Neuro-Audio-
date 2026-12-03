@@ -1,4 +1,4 @@
-import { SignInButton, SignedIn, SignedOut, UserButton } from "@clerk/clerk-react";
+import { Show, SignInButton, UserButton } from "@clerk/react";
 import { History, Laptop, Layers, Link2, Upload } from "lucide-react";
 
 export type WorkspaceMode = "url" | "batch" | "local";
@@ -115,7 +115,7 @@ export function Header({
 
           {clerkEnabled && (
             <>
-              <SignedOut>
+              <Show when="signed-out">
                 <SignInButton mode="modal">
                   <button
                     type="button"
@@ -124,8 +124,8 @@ export function Header({
                     Sign In
                   </button>
                 </SignInButton>
-              </SignedOut>
-              <SignedIn>
+              </Show>
+              <Show when="signed-in">
                 <UserButton
                   appearance={{
                     elements: {
@@ -133,7 +133,7 @@ export function Header({
                     },
                   }}
                 />
-              </SignedIn>
+              </Show>
             </>
           )}
         </div>
