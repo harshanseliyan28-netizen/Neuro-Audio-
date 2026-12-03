@@ -55,11 +55,22 @@ if errorlevel 1 (
     git remote set-url origin https://github.com/harshanseliyan28-netizen/Neuro-Audio-.git
 )
 
-echo [4/4] Pushing to GitHub...
+:: Scope GitHub credentials to this repo & account so it doesn't reuse a different cached GitHub account
+git config credential.useHttpPath true
+git config credential.https://github.com.username harshanseliyan28-netizen
+
+echo [4/4] Pushing to GitHub as harshanseliyan28-netizen...
 git push -u origin main
 if errorlevel 1 (
     echo.
-    echo [ERROR] Push failed. If the remote already has commits, try:
+    echo [INFO] Clearing cached credential for this repository and retrying...
+    cmd /c "echo url=https://github.com/harshanseliyan28-netizen/Neuro-Audio-.git | git credential reject"
+    git push -u origin main
+)
+if errorlevel 1 (
+    echo.
+    echo [ERROR] Push failed. Make sure you sign in as harshanseliyan28-netizen (or use a Personal Access Token).
+    echo         If the remote already has commits, run:
     echo         git pull --rebase origin main
     echo         git push -u origin main
     pause
