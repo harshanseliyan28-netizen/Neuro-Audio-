@@ -18,7 +18,7 @@ def test_health_endpoint():
 
 
 def test_analyze_rejects_ssrf_url():
-    res = client.post("/api/analyze", json={"url": "http://127.0.0.1:8000/secret"})
+    res = client.post("/api/analyze", json={"url": "http://127.0.0.1/secret"})
     assert res.status_code == 400
     assert "private" in res.json()["detail"].lower() or "not allowed" in res.json()["detail"].lower()
 

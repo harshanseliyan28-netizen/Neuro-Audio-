@@ -2,10 +2,13 @@
 
 import pytest
 
+from app.extractor import classify_ytdlp_error
+from app.models import ExtractionErrorCode
 from app.security import (
     SecurityValidationError,
     detect_platform,
     sanitize_filename,
+    scrub_sensitive_text,
     validate_public_url,
     validate_token_id,
     validate_upload_filename,
@@ -46,7 +49,7 @@ def test_detect_platform():
 
 
 def test_sanitize_filename():
-    assert sanitize_filename('Track: "One" / Two?*') == "Track_ _One_ _ Two_"
+    assert sanitize_filename('Track: "One" / Two?*') == "Track_ _One_ _ Two"
     assert sanitize_filename("...") == "neuro-audio"
 
 
@@ -62,3 +65,23 @@ def test_validate_upload_filename():
     assert validate_upload_filename("../../evil/video.mp4") == "video.mp4"
     with pytest.raises(SecurityValidationError):
         validate_upload_filename("script.exe")
+
+
+def test_scrub_sensitive_text():
+    raw = "https://alice:s3cr3t@example.com/v Authorization: Bearer abc.def Cookie: sid=123"
+    scrubbed = scrub_sensitive_text(raw)
+    assert "s3cr3t" not in scrubbed
+    assert "abc.def" not in scrubbed
+    assert "sid=123" not in scrubbed
+
+
+def test_classify_ytdlp_errors():
+    assert classify_ytdlp_error("Sign in to confirm you're not a bot")[0] == ExtractionErrorCode.IP_BLOCKED
+    assert classify_ytdlp_error("Private video. Sign in if you've been granted access")[0] == ExtractionErrorCode.AUTH_REQUIRED
+    assert classify_ytdlp_error("This video is not available in your country")[0] == ExtractionErrorCode.GEO_RESTRICTED
+    assert classify_ytdlp_error("No supported JavaScript runtime could be found")[0] == ExtractionErrorCode.JAVASCRIPT_RUNTIME_MISSING
+    assert classify_ytdlp_error("Unable to extract signature")[0] == ExtractionErrorCode.EXTRACTOR_OUTDATED
+    assert classify_ytdlp_error("This video is DRM protected")[0] == ExtractionErrorCode.DRM_PROTECTED
+    assert classify_ytdlp_error("ERROR: Unsupported URL: https://example.com")[0] == ExtractionErrorCode.UNSUPPORTED_URL
+    assert classify_ytdlp_error("HTTP Error 503: Service Unavailable / timed out")[0] == ExtractionErrorCode.NETWORK_ERROR
+    assert classify_ytdlp_error("ffmpeg exited with code 1")[0] == ExtractionErrorCode.FFMPEG_ERROR

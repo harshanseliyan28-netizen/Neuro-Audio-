@@ -7,7 +7,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import WebSocket
 
@@ -18,7 +18,7 @@ from .extractor import (
     execute_local_extraction,
     execute_url_extraction,
 )
-from .models import AudioFormat, ExtractRequest, JobResponse, JobStatus, SourceType
+from .models import AudioFormat, ExtractionErrorCode, ExtractRequest, JobResponse, JobStatus, SourceType
 from .security import SecurityValidationError, detect_platform, validate_token_id
 from .storage import storage
 
@@ -58,8 +58,9 @@ class JobRecord:
     output_filename: Optional[str] = None
     output_path: Optional[Path] = None
     error: Optional[str] = None
+    error_code: Optional[ExtractionErrorCode] = None
     cancel_event: asyncio.Event = field(default_factory=asyncio.Event)
-    active_proc: Optional[asyncio.subprocess.Process] = None
+    active_proc: Optional[Any] = None
     task: Optional[asyncio.Task] = None
     subscribers: set[WebSocket] = field(default_factory=set)
 
@@ -87,6 +88,7 @@ class JobRecord:
             output_filename=self.output_filename,
             download_url=download_url,
             error=self.error,
+            error_code=self.error_code,
             created_at=self.created_at,
             updated_at=self.updated_at,
             expires_at=self.expires_at,
@@ -262,11 +264,22 @@ class JobManager:
             storage.cleanup_job_dir(job.job_id)
             await self._broadcast(job)
 
-        except (ExtractionError, SecurityValidationError) as exc:
+        except ExtractionError as exc:
             now = datetime.now(timezone.utc)
             job.status = JobStatus.FAILED
             job.error = str(exc)
-            job.stage_message = "Extraction failed"
+            job.error_code = exc.code
+            job.stage_message = f"Extraction failed ({exc.code.value})"
+            job.updated_at = now
+            storage.cleanup_job_dir(job.job_id)
+            await self._broadcast(job)
+
+        except SecurityValidationError as exc:
+            now = datetime.now(timezone.utc)
+            job.status = JobStatus.FAILED
+            job.error = str(exc)
+            job.error_code = ExtractionErrorCode.UNSUPPORTED_URL
+            job.stage_message = "URL validation failed"
             job.updated_at = now
             storage.cleanup_job_dir(job.job_id)
             await self._broadcast(job)

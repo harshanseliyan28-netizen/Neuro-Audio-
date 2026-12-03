@@ -16,6 +16,7 @@ from .config import settings
 from .models import (
     AnalyzeResponse,
     AudioFormat,
+    ExtractionErrorCode,
     JobStatus,
     SourceAudioFormatInfo,
     SourceType,
@@ -24,10 +25,14 @@ from .security import (
     SecurityValidationError,
     detect_platform,
     sanitize_filename,
+    scrub_sensitive_text,
     validate_public_url,
+    validate_redirect_destinations,
 )
 
 logger = logging.getLogger("neuro_audio.extractor")
+
+TRANSIENT_RETRY_CODES = {ExtractionErrorCode.NETWORK_ERROR}
 
 
 class ExtractionCancelled(Exception):
@@ -35,32 +40,151 @@ class ExtractionCancelled(Exception):
 
 
 class ExtractionError(Exception):
-    """Raised when analysis or extraction fails with a user-safe message."""
+    """Raised when analysis or extraction fails with a structured code and user-safe message."""
+
+    def __init__(
+        self,
+        message: str,
+        code: ExtractionErrorCode = ExtractionErrorCode.UNKNOWN_ERROR,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+class _YtdlpCaptureLogger:
+    """Captures yt-dlp warning/error lines with sensitive tokens scrubbed."""
+
+    def __init__(self) -> None:
+        self.messages: list[str] = []
+
+    def debug(self, msg: str) -> None:
+        pass
+
+    def warning(self, msg: str) -> None:
+        cleaned = scrub_sensitive_text(str(msg)).strip()
+        if cleaned:
+            self.messages.append(cleaned)
+            logger.warning("yt-dlp warning: %s", cleaned)
+
+    def error(self, msg: str) -> None:
+        cleaned = scrub_sensitive_text(str(msg)).strip()
+        if cleaned:
+            self.messages.append(cleaned)
+            logger.error("yt-dlp error: %s", cleaned)
 
 
 ProgressCallback = Callable[[JobStatus, float, str], Coroutine[Any, Any, None]]
 
 
-def _friendly_ytdlp_error(raw: str) -> str:
-    msg = raw.lower()
-    if "not a bot" in msg or "bot" in msg and "sign in" in msg:
+def classify_ytdlp_error(raw: str) -> tuple[ExtractionErrorCode, str]:
+    """Map raw yt-dlp stderr/exception text to a structured ExtractionErrorCode."""
+    cleaned = scrub_sensitive_text(raw)
+    msg = cleaned.lower()
+
+    if any(k in msg for k in ("drm", "widevine", "playready", "fairplay", "encrypted")):
         return (
-            "The platform blocked this request from the cloud server's IP address "
-            "(anti-bot check). Try uploading a local video file, using a direct media URL, "
-            "or running Neuro Audio locally."
+            ExtractionErrorCode.DRM_PROTECTED,
+            "This content is DRM-protected and cannot be extracted.",
         )
-    if "drm" in msg or "widevine" in msg or "encrypted" in msg:
-        return "This content is DRM-protected and cannot be extracted."
-    if "sign in" in msg or "login" in msg or "cookies" in msg or "private" in msg or "403" in msg or "401" in msg:
-        return "This media requires authentication or is restricted. Only publicly accessible content you are authorized to access is supported."
-    if "unavailable" in msg or "404" in msg or "not found" in msg:
-        return "The requested media could not be found or is unavailable."
-    if "unsupported url" in msg:
-        return "This URL is not supported by the extraction engine."
-    if "timed out" in msg or "timeout" in msg:
-        return "The remote server timed out while fetching media information."
-    first_line = raw.strip().splitlines()[-1] if raw.strip() else "Unknown extraction error"
-    return f"Extraction error: {first_line[:220]}"
+
+    if (
+        "not a bot" in msg
+        or ("bot" in msg and "sign in" in msg)
+        or any(k in msg for k in ("captcha", "too many requests", "http error 429", "rate limit"))
+    ):
+        return (
+            ExtractionErrorCode.IP_BLOCKED,
+            "The platform blocked this request from the server IP (anti-bot/rate-limit check). "
+            "On cloud hosting like Render, configure YTDLP_PROXY with an authorized residential proxy, "
+            "use a direct media URL, upload a local file, or run Neuro Audio locally.",
+        )
+
+    if any(k in msg for k in ("not available in your country", "geo-restricted", "geo restricted", "blocked in your country")):
+        return (
+            ExtractionErrorCode.GEO_RESTRICTED,
+            "This media is geo-restricted and unavailable from the server's region.",
+        )
+
+    if any(k in msg for k in ("javascript runtime", "js runtime", "no supported javascript", "n challenge solving failed")):
+        return (
+            ExtractionErrorCode.JAVASCRIPT_RUNTIME_MISSING,
+            "A compatible JavaScript runtime (Node.js/Deno) is missing or failed while resolving this media.",
+        )
+
+    if any(k in msg for k in ("unable to extract", "signature extraction failed", "nsig extraction failed")):
+        return (
+            ExtractionErrorCode.EXTRACTOR_OUTDATED,
+            "The extractor could not parse this page's format metadata (extractor may be outdated).",
+        )
+
+    if any(k in msg for k in ("private video", "members-only", "login", "cookies", "http error 401", "http error 403", "sign in")):
+        return (
+            ExtractionErrorCode.AUTH_REQUIRED,
+            "This media requires authentication or is private/restricted. Only publicly accessible content you are authorized to access is supported.",
+        )
+
+    if any(k in msg for k in ("unsupported url", "http error 404", "video unavailable", "not found", "no video formats")):
+        return (
+            ExtractionErrorCode.UNSUPPORTED_URL,
+            "This URL is unsupported, unavailable, or contains no downloadable media.",
+        )
+
+    if any(
+        k in msg
+        for k in (
+            "timed out",
+            "timeout",
+            "connection reset",
+            "connection refused",
+            "ssl",
+            "name resolution",
+            "temporary failure in name resolution",
+            "http error 502",
+            "http error 503",
+            "http error 504",
+            "incomplete read",
+        )
+    ):
+        return (
+            ExtractionErrorCode.NETWORK_ERROR,
+            "Network error or timeout while communicating with the media host.",
+        )
+
+    if "ffmpeg" in msg or "ffprobe" in msg:
+        return (
+            ExtractionErrorCode.FFMPEG_ERROR,
+            "FFmpeg/FFprobe failed while processing the audio stream.",
+        )
+
+    last_line = cleaned.strip().splitlines()[-1] if cleaned.strip() else "Unknown extraction error"
+    return (
+        ExtractionErrorCode.UNKNOWN_ERROR,
+        f"Extraction failed: {last_line[:220]}",
+    )
+
+
+def _base_ytdlp_opts(capture_logger: Optional[_YtdlpCaptureLogger] = None) -> dict[str, Any]:
+    opts: dict[str, Any] = {
+        "quiet": True,
+        "no_warnings": False,
+        "noplaylist": True,
+        "socket_timeout": 20,
+        "retries": 2,
+    }
+    if capture_logger is not None:
+        opts["logger"] = capture_logger
+
+    ffmpeg_path = shutil.which(settings.ffmpeg_bin)
+    if ffmpeg_path:
+        opts["ffmpeg_location"] = ffmpeg_path
+
+    if shutil.which("node"):
+        opts["js_runtimes"] = {"node": {}}
+
+    if settings.ytdlp_proxy.strip():
+        opts["proxy"] = settings.ytdlp_proxy.strip()
+
+    return opts
 
 
 async def probe_media_file(target: str, timeout: int = 20) -> dict[str, Any]:
@@ -158,36 +282,51 @@ def extract_probe_summary(probe_data: dict[str, Any]) -> dict[str, Any]:
 
 
 def _ytdlp_extract_info_sync(url: str) -> dict[str, Any]:
-    ydl_opts: dict[str, Any] = {
-        "quiet": True,
-        "no_warnings": True,
-        "noplaylist": True,
+    capture_logger = _YtdlpCaptureLogger()
+    ydl_opts = _base_ytdlp_opts(capture_logger)
+    ydl_opts.update({
         "skip_download": True,
         "socket_timeout": 15,
         "extract_flat": False,
-    }
-    if settings.ytdlp_proxy.strip():
-        ydl_opts["proxy"] = settings.ytdlp_proxy.strip()
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(url, download=False)
-        if not info:
-            raise ExtractionError("No media metadata returned.")
-        if "entries" in info and info["entries"]:
-            info = info["entries"][0]
-        return info
+    })
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+            if not info:
+                raise ExtractionError("No media metadata returned.", ExtractionErrorCode.UNKNOWN_ERROR)
+            if "entries" in info and info["entries"]:
+                info = info["entries"][0]
+            return info
+    except yt_dlp.utils.DownloadError as exc:
+        combined = "\n".join([str(exc), *capture_logger.messages])
+        code, msg = classify_ytdlp_error(combined)
+        raise ExtractionError(msg, code=code) from exc
 
 
 async def analyze_url(raw_url: str) -> AnalyzeResponse:
-    """Validate URL, detect platform, and fetch metadata via yt-dlp or ffprobe."""
-    url = validate_public_url(raw_url)
+    """Validate URL + redirects, detect platform, and fetch metadata via yt-dlp or ffprobe."""
+    url = await validate_redirect_destinations(raw_url)
     platform, is_direct = detect_platform(url)
     warnings: list[str] = []
 
     try:
-        info = await asyncio.wait_for(
-            asyncio.to_thread(_ytdlp_extract_info_sync, url),
-            timeout=settings.analyze_timeout_seconds,
-        )
+        last_err: Optional[ExtractionError] = None
+        info: Optional[dict[str, Any]] = None
+        for attempt in range(3):
+            try:
+                info = await asyncio.wait_for(
+                    asyncio.to_thread(_ytdlp_extract_info_sync, url),
+                    timeout=settings.analyze_timeout_seconds,
+                )
+                break
+            except ExtractionError as exc:
+                last_err = exc
+                if exc.code in TRANSIENT_RETRY_CODES and attempt < 2:
+                    await asyncio.sleep(1.5 * (attempt + 1))
+                    continue
+                raise
+        if info is None:
+            raise last_err or ExtractionError("No media metadata returned.")
         formats_raw = info.get("formats") or []
         audio_formats: list[SourceAudioFormatInfo] = []
         seen_keys: set[tuple[str, Optional[float]]] = set()
@@ -248,14 +387,23 @@ async def analyze_url(raw_url: str) -> AnalyzeResponse:
     except SecurityValidationError:
         raise
     except asyncio.TimeoutError as exc:
-        raise ExtractionError("Timed out while analyzing the URL.") from exc
-    except yt_dlp.utils.DownloadError as exc:
-        if is_direct:
+        raise ExtractionError(
+            "Timed out while analyzing the URL.",
+            code=ExtractionErrorCode.NETWORK_ERROR,
+        ) from exc
+    except ExtractionError as exc:
+        if is_direct and exc.code in {
+            ExtractionErrorCode.UNSUPPORTED_URL,
+            ExtractionErrorCode.UNKNOWN_ERROR,
+        }:
             # Fallback to ffprobe for direct media URLs
             probe = await probe_media_file(url, timeout=20)
             summary = extract_probe_summary(probe)
             if not summary["has_audio"]:
-                raise ExtractionError("The direct media URL does not contain an audio stream.") from exc
+                raise ExtractionError(
+                    "The direct media URL does not contain an audio stream.",
+                    code=ExtractionErrorCode.UNSUPPORTED_URL,
+                ) from exc
             title = Path(url.split("?")[0]).stem or "Direct Media"
             return AnalyzeResponse(
                 url=url,
@@ -273,12 +421,10 @@ async def analyze_url(raw_url: str) -> AnalyzeResponse:
                 is_live=False,
                 warnings=warnings,
             )
-        raise ExtractionError(_friendly_ytdlp_error(str(exc))) from exc
-    except ExtractionError:
         raise
     except Exception as exc:
         logger.exception("Unexpected analyze error")
-        raise ExtractionError("Unable to analyze this URL.") from exc
+        raise ExtractionError("Unable to analyze this URL.", code=ExtractionErrorCode.UNKNOWN_ERROR) from exc
 
 
 def _build_ffmpeg_args(
@@ -478,28 +624,28 @@ def _download_with_ytdlp_sync(
             )
 
     out_tmpl = str(job_dir / "source.%(ext)s")
-    ffmpeg_path = shutil.which(settings.ffmpeg_bin)
-    ydl_opts = {
+    capture_logger = _YtdlpCaptureLogger()
+    ydl_opts = _base_ytdlp_opts(capture_logger)
+    ydl_opts.update({
         "format": "bestaudio/best",
         "outtmpl": out_tmpl,
-        "quiet": True,
-        "no_warnings": True,
-        "noplaylist": True,
-        "socket_timeout": 20,
         "max_filesize": settings.max_file_size_bytes,
         "progress_hooks": [_hook],
-    }
-    if ffmpeg_path:
-        ydl_opts["ffmpeg_location"] = ffmpeg_path
-    if settings.ytdlp_proxy.strip():
-        ydl_opts["proxy"] = settings.ytdlp_proxy.strip()
+    })
 
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(url, download=True)
-        if not info:
-            raise ExtractionError("Failed to download media.")
-        if "entries" in info and info["entries"]:
-            info = info["entries"][0]
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=True)
+            if not info:
+                raise ExtractionError("Failed to download media.", ExtractionErrorCode.UNKNOWN_ERROR)
+            if "entries" in info and info["entries"]:
+                info = info["entries"][0]
+    except yt_dlp.utils.DownloadError as exc:
+        if "Cancelled by user" in str(exc) or cancel_event.is_set():
+            raise ExtractionCancelled() from exc
+        combined = "\n".join([str(exc), *capture_logger.messages])
+        code, msg = classify_ytdlp_error(combined)
+        raise ExtractionError(msg, code=code) from exc
 
     # Locate downloaded file in job_dir
     downloaded_files = [
@@ -520,34 +666,50 @@ async def execute_url_extraction(
     trim_start: Optional[float],
     trim_end: Optional[float],
     cancel_event: asyncio.Event,
-    register_proc: Callable[[Optional[asyncio.subprocess.Process]], None],
+    register_proc: Callable[[Optional[Any]], None],
     on_progress: ProgressCallback,
 ) -> tuple[Path, str, str, Optional[str], Optional[float]]:
     """Run full URL extraction pipeline: validate -> download -> convert -> return output."""
-    validated_url = validate_public_url(url)
+    validated_url = await validate_redirect_destinations(url)
     await on_progress(JobStatus.ANALYZING, 5.0, "Validating URL and fetching stream info...")
 
     loop = asyncio.get_running_loop()
+    source_path: Optional[Path] = None
+    info: Optional[dict[str, Any]] = None
     try:
-        source_path, info = await asyncio.wait_for(
-            asyncio.to_thread(
-                _download_with_ytdlp_sync,
-                validated_url,
-                job_dir,
-                cancel_event,
-                loop,
-                on_progress,
-            ),
-            timeout=settings.extraction_timeout_seconds,
-        )
+        for attempt in range(3):
+            try:
+                source_path, info = await asyncio.wait_for(
+                    asyncio.to_thread(
+                        _download_with_ytdlp_sync,
+                        validated_url,
+                        job_dir,
+                        cancel_event,
+                        loop,
+                        on_progress,
+                    ),
+                    timeout=settings.extraction_timeout_seconds,
+                )
+                break
+            except ExtractionCancelled:
+                raise
+            except ExtractionError as exc:
+                if exc.code in TRANSIENT_RETRY_CODES and attempt < 2 and not cancel_event.is_set():
+                    await on_progress(
+                        JobStatus.ANALYZING,
+                        6.0,
+                        f"Transient network error, retrying ({attempt + 2}/3)...",
+                    )
+                    await asyncio.sleep(1.5 * (attempt + 1))
+                    continue
+                raise
     except ExtractionCancelled:
         raise
-    except yt_dlp.utils.DownloadError as exc:
-        if "Cancelled by user" in str(exc) or cancel_event.is_set():
-            raise ExtractionCancelled() from exc
-        raise ExtractionError(_friendly_ytdlp_error(str(exc))) from exc
     except asyncio.TimeoutError as exc:
-        raise ExtractionError("Extraction timed out.") from exc
+        raise ExtractionError("Extraction timed out.", code=ExtractionErrorCode.NETWORK_ERROR) from exc
+
+    if source_path is None or info is None:
+        raise ExtractionError("Failed to download source media.", code=ExtractionErrorCode.UNKNOWN_ERROR)
 
     if cancel_event.is_set():
         raise ExtractionCancelled()

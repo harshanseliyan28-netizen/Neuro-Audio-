@@ -102,11 +102,16 @@ app.add_middleware(
 
 @app.get("/api/health")
 async def health_check() -> dict:
+    import yt_dlp
+
     return {
         "status": "ok",
         "service": settings.app_name,
+        "ytdlp_version": yt_dlp.version.__version__,
         "ffmpeg_available": shutil.which(settings.ffmpeg_bin) is not None,
         "ffprobe_available": shutil.which(settings.ffprobe_bin) is not None,
+        "node_available": shutil.which("node") is not None,
+        "proxy_configured": bool(settings.ytdlp_proxy.strip()),
         "max_concurrent_jobs": settings.max_concurrent_jobs,
         "max_duration_seconds": settings.max_duration_seconds,
         "max_file_size_mb": settings.max_file_size_mb,

@@ -30,6 +30,19 @@ class SourceType(str, Enum):
     LOCAL = "local"
 
 
+class ExtractionErrorCode(str, Enum):
+    AUTH_REQUIRED = "AUTH_REQUIRED"
+    GEO_RESTRICTED = "GEO_RESTRICTED"
+    IP_BLOCKED = "IP_BLOCKED"
+    EXTRACTOR_OUTDATED = "EXTRACTOR_OUTDATED"
+    JAVASCRIPT_RUNTIME_MISSING = "JAVASCRIPT_RUNTIME_MISSING"
+    DRM_PROTECTED = "DRM_PROTECTED"
+    UNSUPPORTED_URL = "UNSUPPORTED_URL"
+    NETWORK_ERROR = "NETWORK_ERROR"
+    FFMPEG_ERROR = "FFMPEG_ERROR"
+    UNKNOWN_ERROR = "UNKNOWN_ERROR"
+
+
 class SourceAudioFormatInfo(BaseModel):
     format_id: str
     ext: str
@@ -101,6 +114,7 @@ class JobResponse(BaseModel):
     output_filename: Optional[str] = None
     download_url: Optional[str] = None
     error: Optional[str] = None
+    error_code: Optional[ExtractionErrorCode] = None
     created_at: datetime
     updated_at: datetime
     expires_at: Optional[datetime] = None

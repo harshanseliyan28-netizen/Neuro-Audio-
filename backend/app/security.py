@@ -4,7 +4,9 @@ import ipaddress
 import re
 import socket
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
+
+import httpx
 
 
 ALLOWED_SCHEMES = {"http", "https"}
@@ -172,3 +174,41 @@ def validate_upload_filename(filename: str) -> str:
             f"Unsupported file extension '{ext or 'none'}'. Upload a standard video or audio file."
         )
     return base
+
+
+async def validate_redirect_destinations(url: str, max_hops: int = 5) -> str:
+    """Follow HTTP redirects manually and validate every hop against SSRF rules."""
+    current = validate_public_url(url)
+    try:
+        async with httpx.AsyncClient(follow_redirects=False, timeout=6.0) as client:
+            for _ in range(max_hops):
+                resp = await client.head(current)
+                if resp.status_code in {301, 302, 303, 307, 308}:
+                    location = resp.headers.get("location")
+                    if not location:
+                        break
+                    next_url = urljoin(current, location)
+                    current = validate_public_url(next_url)
+                    continue
+                break
+    except SecurityValidationError:
+        raise
+    except httpx.HTTPError:
+        # Remote may reject HEAD or block preflight; initial URL is already validated.
+        return current
+    return current
+
+
+def scrub_sensitive_text(text: str) -> str:
+    """Redact credentials, cookies, and auth headers from diagnostic logs/errors."""
+    if not text:
+        return ""
+    scrubbed = re.sub(r"(https?://)([^/@\s]+@)", r"\1[REDACTED]@", text, flags=re.IGNORECASE)
+    scrubbed = re.sub(
+        r"(authorization|cookie|set-cookie|x-auth-token)\s*[:=]\s*[^\r\n;]+",
+        r"\1: [REDACTED]",
+        scrubbed,
+        flags=re.IGNORECASE,
+    )
+    scrubbed = re.sub(r"Bearer\s+[A-Za-z0-9\-._~+/]+=*", "Bearer [REDACTED]", scrubbed, flags=re.IGNORECASE)
+    return scrubbed
