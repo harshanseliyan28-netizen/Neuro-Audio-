@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+.pytest_cache/
+
+# Node / Frontend
+node_modules/
+node_modules_stale_*/
+dist/
+.vite/
+
+# Environment & local temp storage
+.env
+*.log
+temp_storage/
+neuro_audio_storage/

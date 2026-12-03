@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: neuro-audio
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: TEMP_STORAGE_DIR
+        value: /tmp/neuro_audio_storage
+      - key: FILE_TTL_SECONDS
+        value: "1800"
+      - key: MAX_CONCURRENT_JOBS
+        value: "2"
+      - key: MAX_DURATION_SECONDS
+        value: "43200"
+      - key: MAX_FILE_SIZE_MB
+        value: "2048"
+      - key: MAX_UPLOAD_SIZE_MB
+        value: "2048"
+      - key: EXTRACTION_TIMEOUT_SECONDS
+        value: "14400"

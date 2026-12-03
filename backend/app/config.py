@@ -1,0 +1,58 @@
+"""Application configuration loaded from environment variables."""
+
+from pathlib import Path
+from tempfile import gettempdir
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    app_name: str = "Neuro Audio"
+    environment: str = "production"
+    debug: bool = False
+
+    # Server & CORS
+    host: str = "0.0.0.0"
+    port: int = 8000
+    cors_origins: str = "http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173"
+
+    # Storage & Cleanup
+    temp_storage_dir: str = str(Path(gettempdir()) / "neuro_audio_storage")
+    file_ttl_seconds: int = 1800  # 30 minutes
+    cleanup_interval_seconds: int = 120
+
+    # Limits & Concurrency
+    max_concurrent_jobs: int = 3
+    max_duration_seconds: int = 43200  # 12 hours
+    max_file_size_mb: int = 2048  # 2 GB
+    max_upload_size_mb: int = 2048  # 2 GB
+    analyze_timeout_seconds: int = 45
+    extraction_timeout_seconds: int = 14400  # 4 hours
+
+    # Binaries
+    ffmpeg_bin: str = "ffmpeg"
+    ffprobe_bin: str = "ffprobe"
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def max_file_size_bytes(self) -> int:
+        return self.max_file_size_mb * 1024 * 1024
+
+    @property
+    def max_upload_size_bytes(self) -> int:
+        return self.max_upload_size_mb * 1024 * 1024
+
+    @property
+    def storage_root(self) -> Path:
+        return Path(self.temp_storage_dir).resolve()
+
+
+settings = Settings()
