@@ -22,3 +22,5 @@ services:
         value: "2048"
       - key: EXTRACTION_TIMEOUT_SECONDS
         value: "14400"
+      - key: YTDLP_PROXY
+        value: ""

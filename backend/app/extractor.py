@@ -158,7 +158,7 @@ def extract_probe_summary(probe_data: dict[str, Any]) -> dict[str, Any]:
 
 
 def _ytdlp_extract_info_sync(url: str) -> dict[str, Any]:
-    ydl_opts = {
+    ydl_opts: dict[str, Any] = {
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
@@ -166,6 +166,8 @@ def _ytdlp_extract_info_sync(url: str) -> dict[str, Any]:
         "socket_timeout": 15,
         "extract_flat": False,
     }
+    if settings.ytdlp_proxy.strip():
+        ydl_opts["proxy"] = settings.ytdlp_proxy.strip()
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(url, download=False)
         if not info:
@@ -489,6 +491,8 @@ def _download_with_ytdlp_sync(
     }
     if ffmpeg_path:
         ydl_opts["ffmpeg_location"] = ffmpeg_path
+    if settings.ytdlp_proxy.strip():
+        ydl_opts["proxy"] = settings.ytdlp_proxy.strip()
 
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(url, download=True)

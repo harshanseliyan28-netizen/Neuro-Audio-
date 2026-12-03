@@ -34,9 +34,10 @@ class Settings(BaseSettings):
     analyze_timeout_seconds: int = 45
     extraction_timeout_seconds: int = 14400  # 4 hours
 
-    # Binaries
+    # Binaries & Optional Outbound Proxy
     ffmpeg_bin: str = "ffmpeg"
     ffprobe_bin: str = "ffprobe"
+    ytdlp_proxy: str = ""
 
     @property
     def cors_origin_list(self) -> list[str]:
