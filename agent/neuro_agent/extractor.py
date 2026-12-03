@@ -176,6 +176,7 @@ async def extract_audio_locally(
             ydl_opts["ffmpeg_location"] = ffmpeg_loc
         if shutil.which("node"):
             ydl_opts["js_runtimes"] = {"node": {}}
+            ydl_opts["remote_components"] = ["ejs:github"]
 
         try:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:

@@ -239,6 +239,7 @@ def _base_ytdlp_opts(
 
     if shutil.which("node"):
         opts["js_runtimes"] = {"node": {}}
+        opts["remote_components"] = ["ejs:github"]
 
     if use_proxy and settings.validated_ytdlp_proxy:
         opts["proxy"] = settings.validated_ytdlp_proxy

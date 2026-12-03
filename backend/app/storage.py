@@ -6,6 +6,7 @@ import shutil
 import time
 from pathlib import Path
 from typing import AsyncGenerator, Optional
+from urllib.parse import quote
 
 import aiofiles
 from fastapi import HTTPException, UploadFile
@@ -158,11 +159,15 @@ def build_streaming_audio_response(
     ext = file_path.suffix.lower()
     media_type = MEDIA_TYPES.get(ext, "application/octet-stream")
     disposition = "attachment" if as_attachment else "inline"
-    safe_header_name = download_filename.replace('"', "")
+    clean_name = download_filename.replace('"', "").replace("\r", "").replace("\n", "")
+    ascii_fallback = clean_name.encode("ascii", "ignore").decode("ascii").strip(" ._") or f"neuro-audio{ext}"
+    if not ascii_fallback.lower().endswith(ext):
+        ascii_fallback = f"{ascii_fallback}{ext}"
+    utf8_name = quote(clean_name, safe="")
 
     headers = {
         "Accept-Ranges": "bytes",
-        "Content-Disposition": f'{disposition}; filename="{safe_header_name}"',
+        "Content-Disposition": f"{disposition}; filename=\"{ascii_fallback}\"; filename*=UTF-8''{utf8_name}",
         "Cache-Control": "no-store",
     }
 
