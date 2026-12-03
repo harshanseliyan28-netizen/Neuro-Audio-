@@ -13,10 +13,10 @@ export const FORMAT_OPTIONS: FormatOption[] = [
   {
     id: "mp3",
     label: "MP3",
-    desc: "Universal compatibility",
+    desc: "Universal · up to 320k HD",
     defaultQuality: "320",
     qualities: [
-      { value: "320", label: "320 kbps (High)" },
+      { value: "320", label: "320 kbps (HD)" },
       { value: "256", label: "256 kbps" },
       { value: "192", label: "192 kbps" },
       { value: "128", label: "128 kbps" },
@@ -26,10 +26,10 @@ export const FORMAT_OPTIONS: FormatOption[] = [
   {
     id: "m4a",
     label: "M4A (AAC)",
-    desc: "Efficient Apple / web audio",
-    defaultQuality: "256",
+    desc: "Apple / Web · up to 320k HD",
+    defaultQuality: "320",
     qualities: [
-      { value: "320", label: "320 kbps (High)" },
+      { value: "320", label: "320 kbps (HD)" },
       { value: "256", label: "256 kbps" },
       { value: "192", label: "192 kbps" },
       { value: "128", label: "128 kbps" },
@@ -39,11 +39,11 @@ export const FORMAT_OPTIONS: FormatOption[] = [
   {
     id: "opus",
     label: "OPUS",
-    desc: "High efficiency at low bitrates",
-    defaultQuality: "192",
+    desc: "Transparent · up to 320k HD",
+    defaultQuality: "256",
     qualities: [
-      { value: "320", label: "320 kbps (Max)" },
-      { value: "256", label: "256 kbps (High)" },
+      { value: "320", label: "320 kbps (Studio HD)" },
+      { value: "256", label: "256 kbps (HD)" },
       { value: "192", label: "192 kbps" },
       { value: "128", label: "128 kbps" },
       { value: "96", label: "96 kbps" },
@@ -53,22 +53,22 @@ export const FORMAT_OPTIONS: FormatOption[] = [
   {
     id: "wav",
     label: "WAV",
-    desc: "Uncompressed PCM",
+    desc: "Uncompressed PCM (HD)",
     defaultQuality: "24bit",
     qualities: [
-      { value: "24bit_96k", label: "24-bit / 96 kHz (Hi-Res)" },
-      { value: "24bit", label: "24-bit PCM" },
+      { value: "24bit_96k", label: "24-bit / 96 kHz (Studio HD)" },
+      { value: "24bit", label: "24-bit PCM (HD)" },
       { value: "16bit", label: "16-bit PCM" },
     ],
   },
   {
     id: "flac",
     label: "FLAC",
-    desc: "Lossless compression",
+    desc: "Lossless Compression (HD)",
     defaultQuality: "24bit",
     qualities: [
-      { value: "24bit_96k", label: "24-bit / 96 kHz (Hi-Res)" },
-      { value: "24bit", label: "24-bit Lossless" },
+      { value: "24bit_96k", label: "24-bit / 96 kHz (Studio HD)" },
+      { value: "24bit", label: "24-bit Lossless (HD)" },
       { value: "5", label: "16-bit Balanced (Lvl 5)" },
       { value: "8", label: "16-bit Smallest (Lvl 8)" },
       { value: "0", label: "16-bit Fastest (Lvl 0)" },
@@ -110,9 +110,18 @@ export function FormatSelector({
   return (
     <div className="rounded-xl border border-[#1f1f1f] bg-[#0c0c0c] p-4 sm:p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-medium uppercase tracking-wider text-neutral-400">
-          Output Format & Quality
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-medium uppercase tracking-wider text-neutral-400">
+            Output Format & Quality
+          </span>
+          <button
+            type="button"
+            onClick={() => onFormatChange("flac", "24bit_96k")}
+            className="rounded border border-[#2e2e2e] bg-[#141414] px-2 py-0.5 font-mono text-[10px] font-medium text-emerald-400 transition-colors hover:border-emerald-500/50"
+          >
+            HD Studio Preset
+          </button>
+        </div>
         {sourceBitrateKbps && (
           <span className="font-mono text-[11px] text-neutral-500">
             Source: ~{sourceBitrateKbps} kbps{sourceCodec ? ` (${sourceCodec})` : ""}
