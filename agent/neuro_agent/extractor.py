@@ -105,7 +105,7 @@ def _build_ffmpeg_args(
 
     if fmt == "mp3":
         args.extend(["-c:a", "libmp3lame", "-b:a", f"{q if q in valid_bitrates else '192'}k"])
-    elif fmt == "m4a":
+    elif fmt in {"m4a", "mp4"}:
         args.extend(["-c:a", "aac", "-b:a", f"{q if q in valid_bitrates else '192'}k", "-movflags", "+faststart"])
     elif fmt == "opus":
         args.extend(["-c:a", "libopus", "-b:a", f"{q if q in valid_bitrates else '128'}k", "-vbr", "on"])

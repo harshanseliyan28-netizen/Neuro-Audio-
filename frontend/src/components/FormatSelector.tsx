@@ -37,6 +37,19 @@ export const FORMAT_OPTIONS: FormatOption[] = [
     ],
   },
   {
+    id: "mp4",
+    label: "MP4 (AAC)",
+    desc: "MP4 Audio · up to 320k HD",
+    defaultQuality: "320",
+    qualities: [
+      { value: "320", label: "320 kbps (HD)" },
+      { value: "256", label: "256 kbps" },
+      { value: "192", label: "192 kbps" },
+      { value: "128", label: "128 kbps" },
+      { value: "96", label: "96 kbps" },
+    ],
+  },
+  {
     id: "opus",
     label: "OPUS",
     desc: "Transparent · up to 320k HD",
@@ -129,7 +142,7 @@ export function FormatSelector({
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
         {FORMAT_OPTIONS.map((opt) => {
           const selected = opt.id === format;
           return (

@@ -1,4 +1,4 @@
-export type AudioFormat = "mp3" | "wav" | "m4a" | "flac" | "opus";
+export type AudioFormat = "mp3" | "mp4" | "wav" | "m4a" | "flac" | "opus";
 
 export type JobStatus =
   | "queued"

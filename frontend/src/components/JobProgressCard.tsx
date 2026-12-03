@@ -51,7 +51,7 @@ export function JobProgressCard({
 
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-neutral-400">
             <span className="uppercase">{job.output_format}</span>
-            <span>{job.quality}{["mp3", "m4a", "opus"].includes(job.output_format) ? " kbps" : ""}</span>
+            <span>{job.quality}{["mp3", "mp4", "m4a", "opus"].includes(job.output_format) ? " kbps" : ""}</span>
             {job.platform && <span>{job.platform}</span>}
             {job.duration != null && <span>{formatDuration(job.duration)}</span>}
             {job.file_size_bytes != null && (

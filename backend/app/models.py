@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, model_validator
 
 class AudioFormat(str, Enum):
     MP3 = "mp3"
+    MP4 = "mp4"
     WAV = "wav"
     M4A = "m4a"
     FLAC = "flac"

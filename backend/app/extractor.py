@@ -555,7 +555,7 @@ def _build_ffmpeg_args(
     if output_format == AudioFormat.MP3:
         bitrate = q if q in valid_bitrates else "192"
         args.extend(["-c:a", "libmp3lame", "-b:a", f"{bitrate}k"])
-    elif output_format == AudioFormat.M4A:
+    elif output_format in {AudioFormat.M4A, AudioFormat.MP4}:
         bitrate = q if q in valid_bitrates else "192"
         args.extend(["-c:a", "aac", "-b:a", f"{bitrate}k", "-movflags", "+faststart"])
     elif output_format == AudioFormat.OPUS:

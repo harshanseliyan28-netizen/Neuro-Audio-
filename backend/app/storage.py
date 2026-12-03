@@ -20,6 +20,7 @@ CHUNK_SIZE = 64 * 1024  # 64 KB streaming chunks
 
 MEDIA_TYPES = {
     ".mp3": "audio/mpeg",
+    ".mp4": "audio/mp4",
     ".wav": "audio/wav",
     ".m4a": "audio/mp4",
     ".flac": "audio/flac",
