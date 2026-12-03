@@ -24,3 +24,5 @@ services:
         value: "14400"
       - key: YTDLP_PROXY
         value: ""
+      - key: YTDLP_PROXY_FALLBACK_TO_DIRECT
+        value: "false"

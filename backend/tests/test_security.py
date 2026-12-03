@@ -68,15 +68,18 @@ def test_validate_upload_filename():
 
 
 def test_scrub_sensitive_text():
-    raw = "https://alice:s3cr3t@example.com/v Authorization: Bearer abc.def Cookie: sid=123"
-    scrubbed = scrub_sensitive_text(raw)
+    raw = "https://alice:s3cr3t@example.com/v socks5://bob:pw@proxy.local:1080 Authorization: Bearer abc.def Cookie: sid=123"
+    scrubbed = scrub_sensitive_text(raw, extra_secrets=("socks5://bob:pw@proxy.local:1080",))
     assert "s3cr3t" not in scrubbed
+    assert "bob:pw" not in scrubbed
     assert "abc.def" not in scrubbed
     assert "sid=123" not in scrubbed
 
 
 def test_classify_ytdlp_errors():
     assert classify_ytdlp_error("Sign in to confirm you're not a bot")[0] == ExtractionErrorCode.IP_BLOCKED
+    assert classify_ytdlp_error("ERROR: HTTP Error 403: Forbidden")[0] == ExtractionErrorCode.IP_BLOCKED
+    assert classify_ytdlp_error("ERROR: HTTP Error 401: Unauthorized")[0] == ExtractionErrorCode.AUTH_REQUIRED
     assert classify_ytdlp_error("Private video. Sign in if you've been granted access")[0] == ExtractionErrorCode.AUTH_REQUIRED
     assert classify_ytdlp_error("This video is not available in your country")[0] == ExtractionErrorCode.GEO_RESTRICTED
     assert classify_ytdlp_error("No supported JavaScript runtime could be found")[0] == ExtractionErrorCode.JAVASCRIPT_RUNTIME_MISSING

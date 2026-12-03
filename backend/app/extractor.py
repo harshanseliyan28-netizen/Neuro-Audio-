@@ -51,8 +51,18 @@ class ExtractionError(Exception):
         self.code = code
 
 
+def _scrub(text: str) -> str:
+    proxy_secret = settings.ytdlp_proxy.strip()
+    return scrub_sensitive_text(text, extra_secrets=(proxy_secret,) if proxy_secret else ())
+
+
+def _log_diagnostic(event: str, **fields: Any) -> None:
+    safe_fields = {k: (_scrub(str(v)) if isinstance(v, str) else v) for k, v in fields.items()}
+    logger.info("diagnostic=%s %s", event, json.dumps(safe_fields, default=str))
+
+
 class _YtdlpCaptureLogger:
-    """Captures yt-dlp warning/error lines with sensitive tokens scrubbed."""
+    """Captures yt-dlp warning/error lines with sensitive tokens and proxy credentials scrubbed."""
 
     def __init__(self) -> None:
         self.messages: list[str] = []
@@ -61,13 +71,13 @@ class _YtdlpCaptureLogger:
         pass
 
     def warning(self, msg: str) -> None:
-        cleaned = scrub_sensitive_text(str(msg)).strip()
+        cleaned = _scrub(str(msg)).strip()
         if cleaned:
             self.messages.append(cleaned)
             logger.warning("yt-dlp warning: %s", cleaned)
 
     def error(self, msg: str) -> None:
-        cleaned = scrub_sensitive_text(str(msg)).strip()
+        cleaned = _scrub(str(msg)).strip()
         if cleaned:
             self.messages.append(cleaned)
             logger.error("yt-dlp error: %s", cleaned)
@@ -78,7 +88,7 @@ ProgressCallback = Callable[[JobStatus, float, str], Coroutine[Any, Any, None]]
 
 def classify_ytdlp_error(raw: str) -> tuple[ExtractionErrorCode, str]:
     """Map raw yt-dlp stderr/exception text to a structured ExtractionErrorCode."""
-    cleaned = scrub_sensitive_text(raw)
+    cleaned = _scrub(raw)
     msg = cleaned.lower()
 
     if any(k in msg for k in ("drm", "widevine", "playready", "fairplay", "encrypted")):
@@ -117,10 +127,17 @@ def classify_ytdlp_error(raw: str) -> tuple[ExtractionErrorCode, str]:
             "The extractor could not parse this page's format metadata (extractor may be outdated).",
         )
 
-    if any(k in msg for k in ("private video", "members-only", "login", "cookies", "http error 401", "http error 403", "sign in")):
+    # Distinguish HTTP 401 (authentication required) from HTTP 403 (typically IP/WAF/forbidden restriction)
+    if any(k in msg for k in ("private video", "members-only", "login", "authentication", "cookies", "http error 401", "sign in")):
         return (
             ExtractionErrorCode.AUTH_REQUIRED,
-            "This media requires authentication or is private/restricted. Only publicly accessible content you are authorized to access is supported.",
+            "Authentication required: this media is private, members-only, or requires sign-in. Only publicly accessible content you are authorized to access is supported.",
+        )
+
+    if "http error 403" in msg or "403 forbidden" in msg or "access denied" in msg:
+        return (
+            ExtractionErrorCode.IP_BLOCKED,
+            "Platform IP restriction (HTTP 403): access from this server's IP was denied by the host.",
         )
 
     if any(k in msg for k in ("unsupported url", "http error 404", "video unavailable", "not found", "no video formats")):
@@ -136,6 +153,9 @@ def classify_ytdlp_error(raw: str) -> tuple[ExtractionErrorCode, str]:
             "timeout",
             "connection reset",
             "connection refused",
+            "proxy",
+            "socks",
+            "tunnel",
             "ssl",
             "name resolution",
             "temporary failure in name resolution",
@@ -163,7 +183,10 @@ def classify_ytdlp_error(raw: str) -> tuple[ExtractionErrorCode, str]:
     )
 
 
-def _base_ytdlp_opts(capture_logger: Optional[_YtdlpCaptureLogger] = None) -> dict[str, Any]:
+def _base_ytdlp_opts(
+    capture_logger: Optional[_YtdlpCaptureLogger] = None,
+    use_proxy: bool = True,
+) -> dict[str, Any]:
     opts: dict[str, Any] = {
         "quiet": True,
         "no_warnings": False,
@@ -181,8 +204,8 @@ def _base_ytdlp_opts(capture_logger: Optional[_YtdlpCaptureLogger] = None) -> di
     if shutil.which("node"):
         opts["js_runtimes"] = {"node": {}}
 
-    if settings.ytdlp_proxy.strip():
-        opts["proxy"] = settings.ytdlp_proxy.strip()
+    if use_proxy and settings.validated_ytdlp_proxy:
+        opts["proxy"] = settings.validated_ytdlp_proxy
 
     return opts
 
@@ -281,9 +304,9 @@ def extract_probe_summary(probe_data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _ytdlp_extract_info_sync(url: str) -> dict[str, Any]:
+def _ytdlp_extract_info_sync(url: str, use_proxy: bool = True) -> dict[str, Any]:
     capture_logger = _YtdlpCaptureLogger()
-    ydl_opts = _base_ytdlp_opts(capture_logger)
+    ydl_opts = _base_ytdlp_opts(capture_logger, use_proxy=use_proxy)
     ydl_opts.update({
         "skip_download": True,
         "socket_timeout": 15,
@@ -300,6 +323,7 @@ def _ytdlp_extract_info_sync(url: str) -> dict[str, Any]:
     except yt_dlp.utils.DownloadError as exc:
         combined = "\n".join([str(exc), *capture_logger.messages])
         code, msg = classify_ytdlp_error(combined)
+        _log_diagnostic("analyze_ytdlp_error", code=code.value, use_proxy=use_proxy and bool(settings.validated_ytdlp_proxy), detail=msg)
         raise ExtractionError(msg, code=code) from exc
 
 
@@ -312,15 +336,24 @@ async def analyze_url(raw_url: str) -> AnalyzeResponse:
     try:
         last_err: Optional[ExtractionError] = None
         info: Optional[dict[str, Any]] = None
+        use_proxy = bool(settings.validated_ytdlp_proxy)
         for attempt in range(3):
             try:
                 info = await asyncio.wait_for(
-                    asyncio.to_thread(_ytdlp_extract_info_sync, url),
+                    asyncio.to_thread(_ytdlp_extract_info_sync, url, use_proxy),
                     timeout=settings.analyze_timeout_seconds,
                 )
                 break
             except ExtractionError as exc:
                 last_err = exc
+                if (
+                    use_proxy
+                    and settings.ytdlp_proxy_fallback_to_direct
+                    and exc.code == ExtractionErrorCode.NETWORK_ERROR
+                ):
+                    _log_diagnostic("analyze_proxy_fallback_direct", platform=platform)
+                    use_proxy = False
+                    continue
                 if exc.code in TRANSIENT_RETRY_CODES and attempt < 2:
                     await asyncio.sleep(1.5 * (attempt + 1))
                     continue
@@ -595,6 +628,7 @@ def _download_with_ytdlp_sync(
     cancel_event: asyncio.Event,
     loop: asyncio.AbstractEventLoop,
     on_progress: ProgressCallback,
+    use_proxy: bool = True,
 ) -> tuple[Path, dict[str, Any]]:
     """Download best audio stream using yt-dlp into job_dir."""
     last_emit = 0.0
@@ -625,7 +659,7 @@ def _download_with_ytdlp_sync(
 
     out_tmpl = str(job_dir / "source.%(ext)s")
     capture_logger = _YtdlpCaptureLogger()
-    ydl_opts = _base_ytdlp_opts(capture_logger)
+    ydl_opts = _base_ytdlp_opts(capture_logger, use_proxy=use_proxy)
     ydl_opts.update({
         "format": "bestaudio/best",
         "outtmpl": out_tmpl,
@@ -645,6 +679,7 @@ def _download_with_ytdlp_sync(
             raise ExtractionCancelled() from exc
         combined = "\n".join([str(exc), *capture_logger.messages])
         code, msg = classify_ytdlp_error(combined)
+        _log_diagnostic("download_ytdlp_error", code=code.value, use_proxy=use_proxy and bool(settings.validated_ytdlp_proxy), detail=msg)
         raise ExtractionError(msg, code=code) from exc
 
     # Locate downloaded file in job_dir
@@ -676,6 +711,7 @@ async def execute_url_extraction(
     loop = asyncio.get_running_loop()
     source_path: Optional[Path] = None
     info: Optional[dict[str, Any]] = None
+    use_proxy = bool(settings.validated_ytdlp_proxy)
     try:
         for attempt in range(3):
             try:
@@ -687,6 +723,7 @@ async def execute_url_extraction(
                         cancel_event,
                         loop,
                         on_progress,
+                        use_proxy,
                     ),
                     timeout=settings.extraction_timeout_seconds,
                 )
@@ -694,6 +731,20 @@ async def execute_url_extraction(
             except ExtractionCancelled:
                 raise
             except ExtractionError as exc:
+                if (
+                    use_proxy
+                    and settings.ytdlp_proxy_fallback_to_direct
+                    and exc.code == ExtractionErrorCode.NETWORK_ERROR
+                    and not cancel_event.is_set()
+                ):
+                    _log_diagnostic("extract_proxy_fallback_direct")
+                    use_proxy = False
+                    await on_progress(
+                        JobStatus.ANALYZING,
+                        6.0,
+                        "Proxy connection failed; falling back to direct extraction...",
+                    )
+                    continue
                 if exc.code in TRANSIENT_RETRY_CODES and attempt < 2 and not cancel_event.is_set():
                     await on_progress(
                         JobStatus.ANALYZING,

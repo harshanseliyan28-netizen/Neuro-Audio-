@@ -199,13 +199,17 @@ async def validate_redirect_destinations(url: str, max_hops: int = 5) -> str:
     return current
 
 
-def scrub_sensitive_text(text: str) -> str:
-    """Redact credentials, cookies, and auth headers from diagnostic logs/errors."""
+def scrub_sensitive_text(text: str, extra_secrets: tuple[str, ...] = ()) -> str:
+    """Redact credentials, cookies, proxy URLs, and auth headers from diagnostic logs/errors."""
     if not text:
         return ""
-    scrubbed = re.sub(r"(https?://)([^/@\s]+@)", r"\1[REDACTED]@", text, flags=re.IGNORECASE)
+    scrubbed = text
+    for secret in extra_secrets:
+        if secret and secret in scrubbed:
+            scrubbed = scrubbed.replace(secret, "[REDACTED_PROXY]")
+    scrubbed = re.sub(r"(https?://|socks[45]h?://)([^/@\s]+@)", r"\1[REDACTED]@", scrubbed, flags=re.IGNORECASE)
     scrubbed = re.sub(
-        r"(authorization|cookie|set-cookie|x-auth-token)\s*[:=]\s*[^\r\n;]+",
+        r"(authorization|cookie|set-cookie|proxy-authorization|x-auth-token)\s*[:=]\s*[^\r\n;]+",
         r"\1: [REDACTED]",
         scrubbed,
         flags=re.IGNORECASE,

@@ -100,6 +100,13 @@ This repository includes a root [Dockerfile](Dockerfile) and [render.yaml](rende
 1. Push this repository to GitHub.
 2. In the [Render Dashboard](https://dashboard.render.com/), click **New +** -> **Blueprint** (or **Web Service**), connect your GitHub repo (`Neuro-Audio-`), and Render will automatically detect `render.yaml` / `Dockerfile`.
 3. Health check is configured at `/api/health`.
+4. **Render Environment Variables:**
+   - `MAX_CONCURRENT_JOBS`: Concurrent extractions (default `2` in `render.yaml`).
+   - `MAX_DURATION_SECONDS`: Maximum media duration in seconds (`43200` = 12 hours).
+   - `MAX_FILE_SIZE_MB` / `MAX_UPLOAD_SIZE_MB`: Maximum download/upload size (`2048` MB).
+   - `FILE_TTL_SECONDS`: Temporary file retention before cleanup (`1800` seconds).
+   - `YTDLP_PROXY` *(optional)*: Authorized HTTP/HTTPS/SOCKS4/SOCKS5 proxy URL passed only to `yt-dlp` (e.g. `http://user:pass@host:port` or `socks5://host:port`) for platforms that block cloud datacenter IPs. Never exposed in API responses, logs, or frontend code.
+   - `YTDLP_PROXY_FALLBACK_TO_DIRECT` *(optional, default `false`)*: If `true`, falls back to direct extraction when the configured proxy itself fails with a network/connection error.
 
 ### 4. Split Frontend + Backend Hosting
 

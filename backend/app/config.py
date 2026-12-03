@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from tempfile import gettempdir
+from urllib.parse import urlparse
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -38,6 +39,19 @@ class Settings(BaseSettings):
     ffmpeg_bin: str = "ffmpeg"
     ffprobe_bin: str = "ffprobe"
     ytdlp_proxy: str = ""
+    ytdlp_proxy_fallback_to_direct: bool = False
+
+    @property
+    def validated_ytdlp_proxy(self) -> str:
+        raw = self.ytdlp_proxy.strip()
+        if not raw:
+            return ""
+        parsed = urlparse(raw)
+        if parsed.scheme.lower() not in {"http", "https", "socks4", "socks4a", "socks5", "socks5h"}:
+            return ""
+        if not parsed.hostname:
+            return ""
+        return raw
 
     @property
     def cors_origin_list(self) -> list[str]:
