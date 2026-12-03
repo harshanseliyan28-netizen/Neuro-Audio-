@@ -8,6 +8,16 @@ services:
     envVars:
       - key: ENVIRONMENT
         value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: neuro-audio-db
+          property: connectionString
+      - key: CLERK_ISSUER
+        value: https://on-chipmunk-2796.clerk.accounts.dev
+      - key: CLERK_AUDIENCE
+        value: ""
+      - key: VITE_CLERK_PUBLISHABLE_KEY
+        value: pk_test_b24tY2hpcG11bmstMjc5Ni5jbGVyay5hY2NvdW50cy5kZXYk
       - key: TEMP_STORAGE_DIR
         value: /tmp/neuro_audio_storage
       - key: FILE_TTL_SECONDS
@@ -26,3 +36,7 @@ services:
         value: ""
       - key: YTDLP_PROXY_FALLBACK_TO_DIRECT
         value: "false"
+
+databases:
+  - name: neuro-audio-db
+    plan: free

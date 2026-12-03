@@ -1,7 +1,9 @@
 import type {
   AnalyzeResponse,
+  DeviceInfoResponse,
   ExtractPayload,
   JobResponse,
+  PairingCodeResponse,
   UploadResponse,
 } from "../types";
 
@@ -83,13 +85,45 @@ export async function uploadLocalFileApi(
   });
 }
 
-export async function startExtractionApi(payload: ExtractPayload): Promise<JobResponse> {
+export async function startExtractionApi(
+  payload: ExtractPayload,
+  token?: string | null,
+): Promise<JobResponse> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
   const res = await fetch(apiUrl("/api/extract"), {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify(payload),
   });
   return handleJson<JobResponse>(res);
+}
+
+export async function createPairingCodeApi(token: string): Promise<PairingCodeResponse> {
+  const res = await fetch(apiUrl("/api/devices/pair/code"), {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return handleJson<PairingCodeResponse>(res);
+}
+
+export async function listDevicesApi(token: string): Promise<DeviceInfoResponse[]> {
+  const res = await fetch(apiUrl("/api/devices"), {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return handleJson<DeviceInfoResponse[]>(res);
+}
+
+export async function revokeDeviceApi(deviceId: string, token: string): Promise<void> {
+  const res = await fetch(apiUrl(`/api/devices/${deviceId}`), {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    await handleJson(res);
+  }
 }
 
 export async function getJobStatusApi(jobId: string): Promise<JobResponse> {

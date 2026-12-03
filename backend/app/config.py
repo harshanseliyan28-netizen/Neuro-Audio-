@@ -35,6 +35,14 @@ class Settings(BaseSettings):
     analyze_timeout_seconds: int = 45
     extraction_timeout_seconds: int = 14400  # 4 hours
 
+    # Database & Clerk Auth
+    database_url: str = ""
+    clerk_issuer: str = ""
+    clerk_audience: str = ""
+    clerk_jwks_url: str = ""
+    pairing_code_ttl_seconds: int = 300
+    agent_heartbeat_timeout_seconds: int = 45
+
     # Binaries & Optional Outbound Proxy
     ffmpeg_bin: str = "ffmpeg"
     ffprobe_bin: str = "ffprobe"
@@ -68,6 +76,30 @@ class Settings(BaseSettings):
     @property
     def storage_root(self) -> Path:
         return Path(self.temp_storage_dir).resolve()
+
+    @property
+    def effective_database_url(self) -> str:
+        raw = self.database_url.strip()
+        if not raw:
+            db_path = (self.storage_root / "neuro_audio.db").as_posix()
+            return f"sqlite:///{db_path}"
+        if raw.startswith("postgres://"):
+            return "postgresql+psycopg://" + raw[len("postgres://"):]
+        if raw.startswith("postgresql://"):
+            return "postgresql+psycopg://" + raw[len("postgresql://"):]
+        return raw
+
+    @property
+    def effective_clerk_jwks_url(self) -> str:
+        if self.clerk_jwks_url.strip():
+            return self.clerk_jwks_url.strip()
+        if self.clerk_issuer.strip():
+            return f"{self.clerk_issuer.strip().rstrip('/')}/.well-known/jwks.json"
+        return ""
+
+    @property
+    def auth_configured(self) -> bool:
+        return bool(self.clerk_issuer.strip() and self.effective_clerk_jwks_url)
 
 
 settings = Settings()

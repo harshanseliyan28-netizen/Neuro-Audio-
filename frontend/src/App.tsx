@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertCircle, ArrowRight, Loader2, ShieldCheck, UploadCloud } from "lucide-react";
+import { AlertCircle, ArrowRight, Cloud, Laptop, Loader2, ShieldCheck, UploadCloud } from "lucide-react";
+import { AgentDashboard } from "./components/AgentDashboard";
 import { BatchQueuePanel } from "./components/BatchQueuePanel";
 import { FormatSelector } from "./components/FormatSelector";
 import { Header, type WorkspaceMode } from "./components/Header";
@@ -13,6 +14,7 @@ import { useJobSubscription } from "./hooks/useJobSocket";
 import {
   analyzeUrlApi,
   deleteJobApi,
+  listDevicesApi,
   startExtractionApi,
   uploadLocalFileApi,
 } from "./lib/api";
@@ -20,6 +22,8 @@ import { parseTimestampInput } from "./lib/formatters";
 import type {
   AnalyzeResponse,
   AudioFormat,
+  DeviceInfoResponse,
+  ExecutionTarget,
   HistoryItem,
   JobResponse,
   UploadResponse,
@@ -38,8 +42,21 @@ function loadHistory(): HistoryItem[] {
   }
 }
 
-export function App() {
+export interface AppProps {
+  clerkEnabled?: boolean;
+  isSignedIn?: boolean;
+  getToken?: () => Promise<string | null>;
+}
+
+export function App({
+  clerkEnabled = false,
+  isSignedIn = false,
+  getToken = async () => null,
+}: AppProps) {
   const [mode, setMode] = useState<WorkspaceMode>("url");
+  const [executionTarget, setExecutionTarget] = useState<ExecutionTarget>("auto");
+  const [devices, setDevices] = useState<DeviceInfoResponse[]>([]);
+  const [agentOpen, setAgentOpen] = useState(false);
 
   // Single URL state
   const [url, setUrl] = useState("");
@@ -69,6 +86,30 @@ export function App() {
   // History
   const [historyOpen, setHistoryOpen] = useState(false);
   const [history, setHistory] = useState<HistoryItem[]>(loadHistory);
+
+  const refreshDevices = useCallback(async () => {
+    if (!clerkEnabled || !isSignedIn) {
+      setDevices([]);
+      return;
+    }
+    try {
+      const token = await getToken();
+      if (!token) return;
+      const list = await listDevicesApi(token);
+      setDevices(list);
+    } catch {
+      // ignore transient device polling failures
+    }
+  }, [clerkEnabled, isSignedIn, getToken]);
+
+  useEffect(() => {
+    refreshDevices();
+    if (!clerkEnabled || !isSignedIn) return;
+    const timer = window.setInterval(refreshDevices, 12000);
+    return () => clearInterval(timer);
+  }, [clerkEnabled, isSignedIn, refreshDevices]);
+
+  const onlineDevices = devices.filter((d) => d.online);
 
   useEffect(() => {
     try {
@@ -167,15 +208,20 @@ export function App() {
 
     setIsStartingExtract(true);
     try {
-      const job = await startExtractionApi({
-        url: url.trim(),
-        format,
-        quality,
-        trim_start: bounds.start,
-        trim_end: bounds.end,
-        title_hint: analysis?.title,
-        thumbnail_hint: analysis?.thumbnail ?? undefined,
-      });
+      const token = clerkEnabled && isSignedIn ? await getToken() : null;
+      const job = await startExtractionApi(
+        {
+          url: url.trim(),
+          format,
+          quality,
+          trim_start: bounds.start,
+          trim_end: bounds.end,
+          title_hint: analysis?.title,
+          thumbnail_hint: analysis?.thumbnail ?? undefined,
+          execution_target: executionTarget,
+        },
+        token,
+      );
       setActiveJob(job);
     } catch (err) {
       setExtractError(err instanceof Error ? err.message : "Failed to start extraction.");
@@ -249,6 +295,9 @@ export function App() {
         }}
         historyCount={history.length}
         onOpenHistory={() => setHistoryOpen(true)}
+        clerkEnabled={clerkEnabled}
+        onlineAgentCount={onlineDevices.length}
+        onOpenAgentDashboard={() => setAgentOpen(true)}
       />
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-10 sm:px-6 sm:py-14">
@@ -316,6 +365,56 @@ export function App() {
                 <div className="flex items-start gap-2.5 rounded-xl border border-red-500/30 bg-red-500/5 p-3.5 text-xs text-red-300">
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
                   <span>{analyzeError}</span>
+                </div>
+              )}
+
+              {mode === "url" && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#1f1f1f] bg-[#0c0c0c] px-4 py-3">
+                  <div className="flex items-center gap-2 text-xs text-neutral-400">
+                    <span>Execution Engine:</span>
+                    <div className="flex items-center rounded-lg border border-[#1f1f1f] bg-[#050505] p-0.5">
+                      {(
+                        [
+                          { id: "auto", label: "Auto" },
+                          { id: "local_agent", label: "Local Agent" },
+                          { id: "cloud", label: "Cloud" },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setExecutionTarget(opt.id)}
+                          className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                            executionTarget === opt.id
+                              ? "bg-white text-black"
+                              : "text-neutral-400 hover:text-white"
+                          }`}
+                        >
+                          {opt.id === "local_agent" ? (
+                            <Laptop className="h-3 w-3" />
+                          ) : opt.id === "cloud" ? (
+                            <Cloud className="h-3 w-3" />
+                          ) : null}
+                          <span>{opt.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {onlineDevices.length > 0 ? (
+                    <span className="flex items-center gap-1.5 font-mono text-[11px] text-emerald-400">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                      {onlineDevices[0].name} online
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setAgentOpen(true)}
+                      className="text-xs text-neutral-400 underline decoration-neutral-600 underline-offset-4 hover:text-white"
+                    >
+                      No Windows agent online — pair or start NeuroAgent
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -437,6 +536,16 @@ export function App() {
         onRemoveItem={(jobId) =>
           setHistory((prev) => prev.filter((item) => item.job_id !== jobId))
         }
+      />
+
+      <AgentDashboard
+        open={agentOpen}
+        clerkEnabled={clerkEnabled}
+        isSignedIn={isSignedIn}
+        getToken={getToken}
+        devices={devices}
+        onRefreshDevices={refreshDevices}
+        onClose={() => setAgentOpen(false)}
       />
     </div>
   );

@@ -1,4 +1,5 @@
-import { History, Layers, Link2, Upload } from "lucide-react";
+import { SignInButton, SignedIn, SignedOut, UserButton } from "@clerk/clerk-react";
+import { History, Laptop, Layers, Link2, Upload } from "lucide-react";
 
 export type WorkspaceMode = "url" | "batch" | "local";
 
@@ -7,6 +8,9 @@ interface HeaderProps {
   onModeChange: (mode: WorkspaceMode) => void;
   historyCount: number;
   onOpenHistory: () => void;
+  clerkEnabled: boolean;
+  onlineAgentCount: number;
+  onOpenAgentDashboard: () => void;
 }
 
 export function Header({
@@ -14,6 +18,9 @@ export function Header({
   onModeChange,
   historyCount,
   onOpenHistory,
+  clerkEnabled,
+  onlineAgentCount,
+  onOpenAgentDashboard,
 }: HeaderProps) {
   const tabs: Array<{ id: WorkspaceMode; label: string; icon: typeof Link2 }> = [
     { id: "url", label: "Single URL", icon: Link2 },
@@ -75,19 +82,61 @@ export function Header({
           })}
         </nav>
 
-        <button
-          type="button"
-          onClick={onOpenHistory}
-          className="flex items-center gap-2 rounded-lg border border-[#1f1f1f] bg-[#0c0c0c] px-3 py-1.5 text-xs font-medium text-neutral-300 transition-colors hover:border-[#333333] hover:text-white"
-        >
-          <History className="h-3.5 w-3.5" />
-          <span>History</span>
-          {historyCount > 0 && (
-            <span className="rounded bg-[#1f1f1f] px-1.5 py-0.5 font-mono text-[10px] text-neutral-200">
-              {historyCount}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenAgentDashboard}
+            className="flex items-center gap-2 rounded-lg border border-[#1f1f1f] bg-[#0c0c0c] px-3 py-1.5 text-xs font-medium text-neutral-300 transition-colors hover:border-[#333333] hover:text-white"
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                onlineAgentCount > 0 ? "bg-emerald-400" : "bg-neutral-600"
+              }`}
+            />
+            <Laptop className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">
+              {onlineAgentCount > 0 ? `Agent Online (${onlineAgentCount})` : "Local Agent"}
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenHistory}
+            className="flex items-center gap-2 rounded-lg border border-[#1f1f1f] bg-[#0c0c0c] px-3 py-1.5 text-xs font-medium text-neutral-300 transition-colors hover:border-[#333333] hover:text-white"
+          >
+            <History className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">History</span>
+            {historyCount > 0 && (
+              <span className="rounded bg-[#1f1f1f] px-1.5 py-0.5 font-mono text-[10px] text-neutral-200">
+                {historyCount}
+              </span>
+            )}
+          </button>
+
+          {clerkEnabled && (
+            <>
+              <SignedOut>
+                <SignInButton mode="modal">
+                  <button
+                    type="button"
+                    className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-black transition-opacity hover:opacity-90"
+                  >
+                    Sign In
+                  </button>
+                </SignInButton>
+              </SignedOut>
+              <SignedIn>
+                <UserButton
+                  appearance={{
+                    elements: {
+                      avatarBox: "h-7 w-7 border border-[#262626]",
+                    },
+                  }}
+                />
+              </SignedIn>
+            </>
           )}
-        </button>
+        </div>
       </div>
     </header>
   );

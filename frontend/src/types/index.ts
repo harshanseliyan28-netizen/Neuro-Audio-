@@ -11,6 +11,8 @@ export type JobStatus =
 
 export type SourceType = "platform" | "direct" | "local";
 
+export type ExecutionTarget = "auto" | "cloud" | "local_agent";
+
 export interface SourceAudioFormatInfo {
   format_id: string;
   ext: string;
@@ -60,6 +62,8 @@ export interface ExtractPayload {
   trim_end?: number;
   title_hint?: string;
   thumbnail_hint?: string;
+  execution_target?: ExecutionTarget;
+  device_id?: string;
 }
 
 export interface JobResponse {
@@ -68,6 +72,8 @@ export interface JobResponse {
   progress: number;
   stage_message: string;
   source_type: SourceType;
+  execution_target?: ExecutionTarget;
+  device_id?: string | null;
   platform?: string | null;
   title: string;
   thumbnail?: string | null;
@@ -105,4 +111,21 @@ export interface BatchItem {
   platform: string;
   job?: JobResponse;
   error?: string;
+}
+
+export interface PairingCodeResponse {
+  code: string;
+  expires_at: string;
+  ttl_seconds: number;
+}
+
+export interface DeviceInfoResponse {
+  device_id: string;
+  name: string;
+  os_info?: string | null;
+  agent_version?: string | null;
+  online: boolean;
+  last_seen_at?: string | null;
+  created_at: string;
+  revoked_at?: string | null;
 }

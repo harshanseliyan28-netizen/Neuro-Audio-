@@ -30,6 +30,12 @@ class SourceType(str, Enum):
     LOCAL = "local"
 
 
+class ExecutionTarget(str, Enum):
+    AUTO = "auto"
+    CLOUD = "cloud"
+    LOCAL_AGENT = "local_agent"
+
+
 class ExtractionErrorCode(str, Enum):
     AUTH_REQUIRED = "AUTH_REQUIRED"
     GEO_RESTRICTED = "GEO_RESTRICTED"
@@ -86,6 +92,9 @@ class ExtractRequest(BaseModel):
     trim_end: Optional[float] = Field(default=None, gt=0)
     title_hint: Optional[str] = Field(default=None, max_length=200)
     thumbnail_hint: Optional[str] = Field(default=None, max_length=2048)
+    execution_target: ExecutionTarget = ExecutionTarget.CLOUD
+    device_id: Optional[str] = Field(default=None, max_length=64)
+    idempotency_key: Optional[str] = Field(default=None, max_length=128)
 
     @model_validator(mode="after")
     def validate_source_and_trim(self) -> "ExtractRequest":
@@ -105,6 +114,8 @@ class JobResponse(BaseModel):
     progress: float = Field(default=0.0, ge=0.0, le=100.0)
     stage_message: str = "Queued"
     source_type: SourceType
+    execution_target: ExecutionTarget = ExecutionTarget.CLOUD
+    device_id: Optional[str] = None
     platform: Optional[str] = None
     title: str = "Untitled Audio"
     thumbnail: Optional[str] = None
@@ -134,3 +145,34 @@ class UploadResponse(BaseModel):
     sample_rate_hz: Optional[int] = None
     channels: Optional[int] = None
     has_audio: bool = True
+
+
+class PairingCodeResponse(BaseModel):
+    code: str
+    expires_at: datetime
+    ttl_seconds: int
+
+
+class PairingExchangeRequest(BaseModel):
+    code: str = Field(..., min_length=4, max_length=32)
+    device_name: str = Field(default="Windows Agent", min_length=1, max_length=120)
+    os_info: Optional[str] = Field(default=None, max_length=120)
+    agent_version: Optional[str] = Field(default=None, max_length=32)
+
+
+class PairingExchangeResponse(BaseModel):
+    device_id: str
+    device_secret: str
+    device_name: str
+    clerk_user_id: str
+
+
+class DeviceInfoResponse(BaseModel):
+    device_id: str
+    name: str
+    os_info: Optional[str] = None
+    agent_version: Optional[str] = None
+    online: bool
+    last_seen_at: Optional[datetime] = None
+    created_at: datetime
+    revoked_at: Optional[datetime] = None
