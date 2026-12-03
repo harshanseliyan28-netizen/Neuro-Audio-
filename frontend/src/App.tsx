@@ -143,8 +143,8 @@ export function App() {
 
   const buildTrimBounds = (): { start?: number; end?: number } | null => {
     if (!trimEnabled) return {};
-    const s = trimStart.trim() ? parseTimestampInput(trimStart) : undefined;
-    const e = trimEnd.trim() ? parseTimestampInput(trimEnd) : undefined;
+    const s = trimStart.trim() ? parseTimestampInput(trimStart) : null;
+    const e = trimEnd.trim() ? parseTimestampInput(trimEnd) : null;
     if (trimStart.trim() && s === null) {
       setExtractError("Invalid trim start timestamp.");
       return null;
@@ -153,7 +153,7 @@ export function App() {
       setExtractError("Invalid trim end timestamp.");
       return null;
     }
-    if (s !== undefined && e !== undefined && e <= s) {
+    if (s !== null && e !== null && e <= s) {
       setExtractError("Trim end timestamp must be greater than start timestamp.");
       return null;
     }
