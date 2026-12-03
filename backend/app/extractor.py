@@ -562,13 +562,19 @@ def _build_ffmpeg_args(
         bitrate = q if q in valid_bitrates else "128"
         args.extend(["-c:a", "libopus", "-b:a", f"{bitrate}k", "-vbr", "on"])
     elif output_format == AudioFormat.WAV:
-        codec = "pcm_s24le" if q == "24bit" else "pcm_s16le"
+        codec = "pcm_s24le" if q in {"24bit", "24bit_96k"} else "pcm_s16le"
         args.extend(["-c:a", codec])
-        if q in {"44100", "48000", "96000"}:
+        if q == "24bit_96k":
+            args.extend(["-ar", "96000"])
+        elif q in {"44100", "48000", "96000"}:
             args.extend(["-ar", q])
     elif output_format == AudioFormat.FLAC:
         level = q if q in {"0", "5", "8"} else "5"
         args.extend(["-c:a", "flac", "-compression_level", level])
+        if q in {"24bit", "24bit_96k"}:
+            args.extend(["-sample_fmt", "s32"])
+        if q == "24bit_96k":
+            args.extend(["-ar", "96000"])
 
     args.append(str(output_path))
     return args

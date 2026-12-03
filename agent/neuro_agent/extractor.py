@@ -110,9 +110,15 @@ def _build_ffmpeg_args(
     elif fmt == "opus":
         args.extend(["-c:a", "libopus", "-b:a", f"{q if q in valid_bitrates else '128'}k", "-vbr", "on"])
     elif fmt == "wav":
-        args.extend(["-c:a", "pcm_s24le" if q == "24bit" else "pcm_s16le"])
+        args.extend(["-c:a", "pcm_s24le" if q in {"24bit", "24bit_96k"} else "pcm_s16le"])
+        if q == "24bit_96k":
+            args.extend(["-ar", "96000"])
     elif fmt == "flac":
         args.extend(["-c:a", "flac", "-compression_level", q if q in {"0", "5", "8"} else "5"])
+        if q in {"24bit", "24bit_96k"}:
+            args.extend(["-sample_fmt", "s32"])
+        if q == "24bit_96k":
+            args.extend(["-ar", "96000"])
     else:
         raise AgentExtractionError(f"Unsupported output format: {output_format}", "UNSUPPORTED_URL")
 

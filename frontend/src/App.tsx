@@ -73,7 +73,7 @@ export function App({
 
   // Format & Trim state
   const [format, setFormat] = useState<AudioFormat>("mp3");
-  const [quality, setQuality] = useState("192");
+  const [quality, setQuality] = useState("320");
   const [trimEnabled, setTrimEnabled] = useState(false);
   const [trimStart, setTrimStart] = useState("");
   const [trimEnd, setTrimEnd] = useState("");
