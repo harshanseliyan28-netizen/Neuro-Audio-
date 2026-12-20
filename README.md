@@ -4,6 +4,28 @@
 
 Neuro Audio is a production-ready web application for extracting and converting audio from public video URLs, direct media URLs, and local video files.
 
+## Use as a CLI (One-Line PowerShell Install)
+
+Anyone on Windows can install and use all Neuro Audio features directly from PowerShell by pasting:
+
+```powershell
+irm https://raw.githubusercontent.com/harshanseliyan28-netizen/Neuro-Audio-/main/install.ps1 | iex
+```
+
+Then run `neuro-audio` for the interactive menu, or pass commands directly:
+
+```powershell
+neuro "https://www.youtube.com/watch?v=VIDEO_ID" -f mp3 -q 320
+neuro "video.mp4" -f flac -q 24bit_96k --start 0:30 --end 2:00
+neuro extract --batch-file urls.txt -f m4a -q 256
+neuro analyze "https://www.youtube.com/watch?v=VIDEO_ID"
+neuro doctor
+```
+
+See [cli/README.md](cli/README.md) for the full CLI guide.
+
+---
+
 ## Architecture
 
 - **Frontend:** React + Vite + TypeScript + Tailwind CSS

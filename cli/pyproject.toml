@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "neuro-audio-cli"
+version = "1.0.0"
+description = "Neuro Audio CLI — Extract, analyze, trim, and convert audio from URLs and local media files right from PowerShell or any terminal."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "yt-dlp[default]>=2026.3.0",
+    "httpx>=0.27.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+]
+
+[project.scripts]
+neuro-audio = "neuro_audio_cli.main:main"
+neuro = "neuro_audio_cli.main:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["neuro_audio_cli*"]
