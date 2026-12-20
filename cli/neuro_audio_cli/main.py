@@ -18,6 +18,7 @@ from .engine import (
     check_environment,
     extract_from_local_file,
     extract_from_url,
+    get_downloads_dir,
 )
 from .interactive import _print_media_info, run_interactive
 from .security import SecurityError, is_url, parse_timestamp
@@ -28,7 +29,7 @@ from .ui import (
     dim,
     format_bytes,
     green,
-    play_media_file,
+    play_audio_in_cli,
     print_banner,
     print_result_links,
     prompt_post_extract_actions,
@@ -42,7 +43,7 @@ KNOWN_COMMANDS = {"extract", "analyze", "formats", "doctor", "interactive"}
 
 
 def _default_output_dir() -> Path:
-    return Path.cwd()
+    return get_downloads_dir()
 
 
 def _load_batch_file(path: Path) -> list[str]:
@@ -90,7 +91,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
     succeeded = 0
     failed = 0
     total = len(targets)
-    last_output: Optional[Path] = None
+    last_result = None
 
     for idx, target in enumerate(targets, 1):
         if total > 1:
@@ -127,7 +128,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
                 res.output_path,
                 f"({res.output_format.upper()} / {res.quality}, {format_bytes(res.file_size_bytes)})",
             )
-            last_output = res.output_path
+            last_result = res
             succeeded += 1
         except (ExtractionError, SecurityError, ValueError) as exc:
             code = getattr(exc, "code", None)
@@ -141,23 +142,32 @@ def cmd_extract(args: argparse.Namespace) -> int:
     if total > 1:
         print(f"\nSummary: {green(f'{succeeded} succeeded')}, {red(f'{failed} failed') if failed else '0 failed'}")
 
-    if succeeded > 0 and last_output is not None:
-        if args.play:
-            if play_media_file(last_output):
-                print(f"  {green('[PLAY]')} Opened in default player: {last_output.name}")
-            else:
-                print(f"  {red('[ERROR]')} Could not launch default media player.")
+    if succeeded > 0 and last_result is not None:
+        is_interactive_tty = hasattr(sys.stdin, "isatty") and sys.stdin.isatty() and hasattr(sys.stdout, "isatty") and sys.stdout.isatty()
+        should_autoplay = (args.play or (is_interactive_tty and total == 1 and not args.no_prompt)) and not args.no_play
+
+        if should_autoplay:
+            play_audio_in_cli(
+                last_result.output_path,
+                duration=last_result.duration,
+                title=last_result.title,
+            )
         if args.open:
-            reveal_target = out_dir if total > 1 else last_output
+            reveal_target = out_dir if total > 1 else last_result.output_path
             if reveal_in_file_manager(reveal_target):
                 print(f"  {green('[OPEN]')} Opened location: {reveal_target}")
             else:
                 print(f"  {red('[ERROR]')} Could not open file location.")
-        if not args.no_prompt and not (args.play or args.open):
+        if not args.no_prompt and is_interactive_tty:
             if total == 1:
-                prompt_post_extract_actions(last_output, show_another=False)
-            elif hasattr(sys.stdin, "isatty") and sys.stdin.isatty():
-                ans = input("\n  Open output folder now? [y/N]: ").strip().lower()
+                prompt_post_extract_actions(
+                    last_result.output_path,
+                    show_another=False,
+                    duration=last_result.duration,
+                    title=last_result.title,
+                )
+            elif not args.open:
+                ans = input("\n  Open Downloads folder now? [y/N]: ").strip().lower()
                 if ans in {"y", "yes"}:
                     reveal_in_file_manager(out_dir)
 
@@ -208,7 +218,9 @@ def cmd_doctor(_args: argparse.Namespace) -> int:
     print(f"  yt-dlp   : {green(env['yt_dlp'])}")
     print(f"  FFmpeg   : {green(env['ffmpeg']) if env['ffmpeg'] else red('MISSING — install with: winget install Gyan.FFmpeg')}")
     print(f"  FFprobe  : {green(env['ffprobe']) if env['ffprobe'] else red('MISSING — install with: winget install Gyan.FFmpeg')}")
+    print(f"  FFplay   : {green(env['ffplay']) if env.get('ffplay') else yellow('Optional (needed for in-CLI audio playback)')}")
     print(f"  Node.js  : {green(env['node']) if env['node'] else yellow('Not found (optional, helps YouTube JS challenges)')}")
+    print(f"  Downloads: {cyan(str(get_downloads_dir()))}")
     print()
     if env["ready"]:
         print(f"  {green('[OK]')} All required tools are ready!\n")
@@ -232,14 +244,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_ext.add_argument("-q", "--quality", default=None, help="Quality preset (e.g. 192, 320, 16bit, 24bit, 24bit_96k, 5)")
     p_ext.add_argument("--start", default=None, help="Trim start timestamp (seconds, MM:SS, or HH:MM:SS)")
     p_ext.add_argument("--end", default=None, help="Trim end timestamp (seconds, MM:SS, or HH:MM:SS)")
-    p_ext.add_argument("-o", "--output", default=None, help="Output directory (default: current directory)")
+    p_ext.add_argument("-o", "--output", default=None, help="Output directory (default: your Downloads folder)")
     p_ext.add_argument("--name", default=None, help="Custom output filename without extension (single item only)")
     p_ext.add_argument("--batch-file", default=None, help="Text file containing URLs/paths, one per line")
     p_ext.add_argument("--proxy", default=None, help="Optional HTTP/HTTPS/SOCKS proxy URL for yt-dlp")
     p_ext.add_argument("--overwrite", action="store_true", help="Overwrite existing output file instead of renaming")
-    p_ext.add_argument("--play", action="store_true", help="Play the extracted audio immediately in your default player")
+    p_ext.add_argument("--play", action="store_true", help="Play the extracted audio inside the CLI")
+    p_ext.add_argument("--no-play", action="store_true", help="Do not auto-play extracted audio inside the CLI")
     p_ext.add_argument("--open", action="store_true", help="Open the output file location in File Explorer")
-    p_ext.add_argument("--no-prompt", action="store_true", help="Skip the interactive Play / Open Location prompt after extraction")
+    p_ext.add_argument("--no-prompt", action="store_true", help="Skip auto-play and the interactive quick actions menu")
     p_ext.set_defaults(func=cmd_extract)
 
     p_ana = sub.add_parser("analyze", help="Inspect media metadata and available audio streams")

@@ -7,6 +7,7 @@ import pytest
 from neuro_audio_cli.engine import (
     build_ffmpeg_args,
     classify_error,
+    get_downloads_dir,
     normalize_format_and_quality,
     resolve_unique_output_path,
 )
@@ -169,7 +170,11 @@ def test_file_uri_and_flags(tmp_path: Path):
     assert "my song.mp3" in terminal_link(sample)
 
     parser = build_parser()
-    args = parser.parse_args(["extract", "https://youtu.be/abc", "--play", "--open", "--no-prompt"])
+    args = parser.parse_args(["extract", "https://youtu.be/abc", "--play", "--no-play", "--open", "--no-prompt"])
     assert args.play is True
+    assert args.no_play is True
     assert args.open is True
     assert args.no_prompt is True
+
+    dl = get_downloads_dir()
+    assert isinstance(dl, Path)

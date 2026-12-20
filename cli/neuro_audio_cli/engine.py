@@ -141,16 +141,38 @@ def _is_bin_available(name: str) -> Optional[str]:
     return found
 
 
+def get_downloads_dir() -> Path:
+    """Return the user's Downloads folder (respecting Windows Shell folder redirection)."""
+    if os.name == "nt":
+        try:
+            import winreg  # type: ignore
+
+            subkey = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, subkey) as key:
+                val, _ = winreg.QueryValueEx(key, "{374DE290-123F-4565-9164-39C4925E467B}")
+                expanded = Path(os.path.expandvars(str(val)))
+                if expanded.exists() or expanded.parent.exists():
+                    expanded.mkdir(parents=True, exist_ok=True)
+                    return expanded
+        except Exception:
+            pass
+    downloads = Path.home() / "Downloads"
+    downloads.mkdir(parents=True, exist_ok=True)
+    return downloads
+
+
 def check_environment() -> dict[str, Any]:
     """Inspect runtime prerequisites for `neuro-audio doctor`."""
     ffmpeg = _is_bin_available("ffmpeg")
     ffprobe = _is_bin_available("ffprobe")
+    ffplay = _is_bin_available("ffplay")
     node = shutil.which("node")
     return {
         "python": sys.version.split()[0],
         "yt_dlp": getattr(yt_dlp.version, "__version__", "unknown"),
         "ffmpeg": ffmpeg,
         "ffprobe": ffprobe,
+        "ffplay": ffplay,
         "node": node,
         "ready": bool(ffmpeg and ffprobe),
     }

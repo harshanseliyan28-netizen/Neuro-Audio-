@@ -410,18 +410,145 @@ def print_result_links(output_path: Path, extra_info: str = "") -> None:
     """Print extracted file result with clickable file and folder links."""
     suffix = f"  {dim(extra_info)}" if extra_info else ""
     print(f"  {green('[OK]')} Saved: {bold(terminal_link(output_path))}{suffix}")
-    print(f"       {dim('Folder:')} {cyan(terminal_link(output_path.parent))}")
+    print(f"       {dim('Open folder:')} {cyan(terminal_link(output_path.parent))}")
 
 
-def prompt_post_extract_actions(output_path: Path, show_another: bool = False) -> str:
-    """Show interactive quick actions after extraction: Play, Open Location, Copy Path."""
+def _find_ffplay_bin() -> Optional[str]:
+    from .engine import find_ffmpeg_bin
+
+    loc = find_ffmpeg_bin("ffplay")
+    if Path(loc).is_file():
+        return loc
+    import shutil
+
+    return shutil.which("ffplay")
+
+
+def _read_nonblocking_key() -> Optional[str]:
+    """Return a lowercased keypress if available without blocking, else None."""
+    if os.name == "nt":
+        try:
+            import msvcrt
+
+            if msvcrt.kbhit():
+                ch = msvcrt.getwch()
+                if ch in ("\x00", "\xe0") and msvcrt.kbhit():
+                    msvcrt.getwch()
+                    return None
+                return ch.lower()
+        except Exception:
+            return None
+    return None
+
+
+def play_audio_in_cli(
+    path: Path,
+    duration: Optional[float] = None,
+    title: Optional[str] = None,
+) -> bool:
+    """Play an audio file directly inside the CLI with a live animated dot-matrix Spectrum Music Player.
+
+    Falls back to the OS default media player if ffplay is not available.
+    """
+    target = path.resolve()
+    if not target.exists():
+        return False
+
+    ffplay = _find_ffplay_bin()
+    if not ffplay:
+        return play_media_file(target)
+
+    display_title = title or target.stem
+    is_tty = hasattr(sys.stdout, "isatty") and sys.stdout.isatty()
+    cmd = [ffplay, "-nodisp", "-autoexit", "-loglevel", "quiet", str(target)]
+
+    try:
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        return play_media_file(target)
+
+    start_ts = time.monotonic()
+    frame = 0
+    drawn_lines = 0
+
+    if not is_tty:
+        print(f"  {green('[PLAYING]')} {display_title}")
+        print(f"  {dim('Open folder:')} {terminal_link(target.parent)}")
+        try:
+            proc.wait()
+        except KeyboardInterrupt:
+            proc.terminate()
+        return True
+
+    print()
+    print(f"  {dim('Open folder:')} {cyan(terminal_link(target.parent))}")
+    print(f"  {dim('Controls: [Q / Enter / Ctrl+C] Stop   [O] Open folder')}")
+    print()
+
+    try:
+        while proc.poll() is None:
+            elapsed = time.monotonic() - start_ts
+            if duration and duration > 0:
+                pct = min(100.0, (elapsed / duration) * 100.0)
+                time_label = f"{format_duration(elapsed)} / {format_duration(duration)}"
+            else:
+                pct = None
+                time_label = f"Playing {format_duration(elapsed)}"
+
+            frame += 1
+            lines = render_spectrum_card(
+                title=f"NOW PLAYING: {display_title}",
+                subtitle=time_label,
+                frame=float(frame) * 0.85,
+                progress=pct,
+                bands=24,
+                rows=4,
+                energy=0.92,
+            )
+            if drawn_lines:
+                sys.stdout.write(f"\033[{drawn_lines}A\r\033[J")
+            sys.stdout.write("\n".join(lines) + "\n")
+            sys.stdout.flush()
+            drawn_lines = len(lines)
+
+            key = _read_nonblocking_key()
+            if key in {"q", "\r", "\n", "\x1b"}:
+                proc.terminate()
+                break
+            if key == "o":
+                reveal_in_file_manager(target)
+
+            time.sleep(0.08)
+    except KeyboardInterrupt:
+        proc.terminate()
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=2)
+            except Exception:
+                proc.kill()
+
+    if drawn_lines:
+        sys.stdout.write(f"\033[{drawn_lines}A\r\033[J")
+    print(f"  {green('[STOP]')} Playback finished: {bold(terminal_link(target))}")
+    return True
+
+
+def prompt_post_extract_actions(
+    output_path: Path,
+    show_another: bool = False,
+    duration: Optional[float] = None,
+    title: Optional[str] = None,
+) -> str:
+    """Show interactive quick actions after extraction: Play in CLI, Open Location, Copy Path."""
     if not (hasattr(sys.stdin, "isatty") and sys.stdin.isatty() and hasattr(sys.stdout, "isatty") and sys.stdout.isatty()):
         return "done"
 
     print()
     print(bold("  Quick Actions:"))
-    print(f"    {cyan('P')}) Play audio now")
-    print(f"    {cyan('O')}) Open file location")
+    print(f"    {cyan('P')}) Play / replay inside CLI")
+    print(f"    {cyan('O')}) Open Downloads folder (select file)")
     print(f"    {cyan('C')}) Copy file path")
     if show_another:
         print(f"    {cyan('A')}) Extract another")
@@ -437,13 +564,11 @@ def prompt_post_extract_actions(output_path: Path, show_another: bool = False) -
         if not action or action in {"q", "done", "exit"}:
             return "done"
         if action == "p":
-            if play_media_file(output_path):
-                print(f"  {green('[PLAY]')} Opened in default player: {output_path.name}")
-            else:
-                print(f"  {red('[ERROR]')} Could not launch default media player.")
+            if not play_audio_in_cli(output_path, duration=duration, title=title):
+                print(f"  {red('[ERROR]')} Could not play audio.")
         elif action == "o":
             if reveal_in_file_manager(output_path):
-                print(f"  {green('[OPEN]')} Opened location: {output_path.parent}")
+                print(f"  {green('[OPEN]')} Opened folder: {output_path.parent}")
             else:
                 print(f"  {red('[ERROR]')} Could not open file location.")
         elif action == "c":

@@ -16,6 +16,7 @@ from .ui import (
     format_bytes,
     format_duration,
     green,
+    play_audio_in_cli,
     play_spectrum_intro,
     print_result_links,
     prompt_post_extract_actions,
@@ -140,7 +141,8 @@ def run_interactive(default_out_dir: Path) -> int:
 
                 fmt, quality = _prompt_format_and_quality()
                 t_start, t_end = _prompt_trim()
-                out_dir = _prompt_output_dir(default_out_dir)
+                out_dir = default_out_dir
+                print(f"  {dim('Saving to:')} {cyan(str(out_dir))}")
                 custom_name = input("  Custom filename without extension (optional): ").strip() or None
 
                 bar = ProgressBar()
@@ -170,7 +172,13 @@ def run_interactive(default_out_dir: Path) -> int:
                         )
                     bar.finish()
                     print_result_links(res.output_path, f"({res.output_format.upper()} / {res.quality}, {format_bytes(res.file_size_bytes)})")
-                    next_step = prompt_post_extract_actions(res.output_path, show_another=True)
+                    play_audio_in_cli(res.output_path, duration=res.duration, title=res.title)
+                    next_step = prompt_post_extract_actions(
+                        res.output_path,
+                        show_another=True,
+                        duration=res.duration,
+                        title=res.title,
+                    )
                     print()
                     if next_step != "another":
                         break
@@ -201,7 +209,8 @@ def run_interactive(default_out_dir: Path) -> int:
                 continue
 
             fmt, quality = _prompt_format_and_quality()
-            out_dir = _prompt_output_dir(default_out_dir)
+            out_dir = default_out_dir
+            print(f"  {dim('Saving all to:')} {cyan(str(out_dir))}")
 
             ok = 0
             failed = 0
