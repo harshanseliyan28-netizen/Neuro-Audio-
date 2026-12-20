@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import math
 import os
+import subprocess
 import sys
 import time
+from pathlib import Path
 from typing import Optional
+from urllib.parse import quote
 
 
 def _enable_windows_vt() -> None:
@@ -325,3 +328,131 @@ def play_spectrum_intro(version: str, frames: int = 10, delay: float = 0.065) ->
     except KeyboardInterrupt:
         pass
     print()
+
+
+def _path_to_file_uri(path: Path) -> str:
+    """Convert a local Path to a standards-compliant file:/// URI."""
+    resolved = path.resolve().as_posix()
+    if resolved.startswith("/"):
+        return f"file://{quote(resolved, safe='/')}"
+    return f"file:///{quote(resolved, safe='/:')}"
+
+
+def terminal_link(path: Path, label: Optional[str] = None) -> str:
+    """Return a clickable OSC 8 terminal hyperlink for supported terminals (Windows Terminal, VS Code, etc.)."""
+    display = label if label is not None else str(path)
+    if not (USE_COLOR and hasattr(sys.stdout, "isatty") and sys.stdout.isatty()):
+        return display
+    uri = _path_to_file_uri(path)
+    return f"\033]8;;{uri}\033\\{display}\033]8;;\033\\"
+
+
+def play_media_file(path: Path) -> bool:
+    """Open an audio file with the OS default media player."""
+    try:
+        target = path.resolve()
+        if not target.exists():
+            return False
+        if os.name == "nt":
+            os.startfile(str(target))  # type: ignore[attr-defined]
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", str(target)])
+        else:
+            subprocess.Popen(["xdg-open", str(target)])
+        return True
+    except Exception:
+        return False
+
+
+def reveal_in_file_manager(path: Path) -> bool:
+    """Open the file manager with the file selected (or open the folder if path is a directory)."""
+    try:
+        target = path.resolve()
+        if not target.exists():
+            return False
+        if os.name == "nt":
+            if target.is_dir():
+                subprocess.Popen(["explorer.exe", str(target)])
+            else:
+                subprocess.Popen(["explorer.exe", f"/select,{target}"])
+        elif sys.platform == "darwin":
+            if target.is_dir():
+                subprocess.Popen(["open", str(target)])
+            else:
+                subprocess.Popen(["open", "-R", str(target)])
+        else:
+            folder = target if target.is_dir() else target.parent
+            subprocess.Popen(["xdg-open", str(folder)])
+        return True
+    except Exception:
+        return False
+
+
+def copy_to_clipboard(text: str) -> bool:
+    """Copy text to the system clipboard."""
+    try:
+        if os.name == "nt":
+            proc = subprocess.Popen(["clip"], stdin=subprocess.PIPE)
+            proc.communicate(input=text.encode("utf-16le"))
+            return proc.returncode == 0
+        if sys.platform == "darwin":
+            proc = subprocess.Popen(["pbcopy"], stdin=subprocess.PIPE)
+            proc.communicate(input=text.encode("utf-8"))
+            return proc.returncode == 0
+        proc = subprocess.Popen(["xclip", "-selection", "clipboard"], stdin=subprocess.PIPE)
+        proc.communicate(input=text.encode("utf-8"))
+        return proc.returncode == 0
+    except Exception:
+        return False
+
+
+def print_result_links(output_path: Path, extra_info: str = "") -> None:
+    """Print extracted file result with clickable file and folder links."""
+    suffix = f"  {dim(extra_info)}" if extra_info else ""
+    print(f"  {green('[OK]')} Saved: {bold(terminal_link(output_path))}{suffix}")
+    print(f"       {dim('Folder:')} {cyan(terminal_link(output_path.parent))}")
+
+
+def prompt_post_extract_actions(output_path: Path, show_another: bool = False) -> str:
+    """Show interactive quick actions after extraction: Play, Open Location, Copy Path."""
+    if not (hasattr(sys.stdin, "isatty") and sys.stdin.isatty() and hasattr(sys.stdout, "isatty") and sys.stdout.isatty()):
+        return "done"
+
+    print()
+    print(bold("  Quick Actions:"))
+    print(f"    {cyan('P')}) Play audio now")
+    print(f"    {cyan('O')}) Open file location")
+    print(f"    {cyan('C')}) Copy file path")
+    if show_another:
+        print(f"    {cyan('A')}) Extract another")
+    print(f"    {cyan('Enter')}) Back / Done")
+
+    while True:
+        try:
+            action = input("\n  Choose action: ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return "done"
+
+        if not action or action in {"q", "done", "exit"}:
+            return "done"
+        if action == "p":
+            if play_media_file(output_path):
+                print(f"  {green('[PLAY]')} Opened in default player: {output_path.name}")
+            else:
+                print(f"  {red('[ERROR]')} Could not launch default media player.")
+        elif action == "o":
+            if reveal_in_file_manager(output_path):
+                print(f"  {green('[OPEN]')} Opened location: {output_path.parent}")
+            else:
+                print(f"  {red('[ERROR]')} Could not open file location.")
+        elif action == "c":
+            if copy_to_clipboard(str(output_path.resolve())):
+                print(f"  {green('[COPY]')} Copied full path to clipboard.")
+            else:
+                print(f"  {yellow('[WARN]')} Clipboard copy unavailable.")
+        elif show_another and action == "a":
+            return "another"
+        else:
+            valid = "P, O, C, A, or Enter" if show_another else "P, O, C, or Enter"
+            print(f"  {yellow(f'Invalid choice. Press {valid}.')}")

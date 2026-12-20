@@ -21,7 +21,21 @@ from .engine import (
 )
 from .interactive import _print_media_info, run_interactive
 from .security import SecurityError, is_url, parse_timestamp
-from .ui import ProgressBar, bold, cyan, dim, format_bytes, green, print_banner, red, yellow
+from .ui import (
+    ProgressBar,
+    bold,
+    cyan,
+    dim,
+    format_bytes,
+    green,
+    play_media_file,
+    print_banner,
+    print_result_links,
+    prompt_post_extract_actions,
+    red,
+    reveal_in_file_manager,
+    yellow,
+)
 
 
 KNOWN_COMMANDS = {"extract", "analyze", "formats", "doctor", "interactive"}
@@ -76,6 +90,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
     succeeded = 0
     failed = 0
     total = len(targets)
+    last_output: Optional[Path] = None
 
     for idx, target in enumerate(targets, 1):
         if total > 1:
@@ -107,10 +122,12 @@ def cmd_extract(args: argparse.Namespace) -> int:
                     overwrite=args.overwrite,
                     on_progress=bar.update,
                 )
-            bar.finish(
-                f"Saved: {res.output_path}  "
-                f"({res.output_format.upper()} / {res.quality}, {format_bytes(res.file_size_bytes)})"
+            bar.finish()
+            print_result_links(
+                res.output_path,
+                f"({res.output_format.upper()} / {res.quality}, {format_bytes(res.file_size_bytes)})",
             )
+            last_output = res.output_path
             succeeded += 1
         except (ExtractionError, SecurityError, ValueError) as exc:
             code = getattr(exc, "code", None)
@@ -123,6 +140,26 @@ def cmd_extract(args: argparse.Namespace) -> int:
 
     if total > 1:
         print(f"\nSummary: {green(f'{succeeded} succeeded')}, {red(f'{failed} failed') if failed else '0 failed'}")
+
+    if succeeded > 0 and last_output is not None:
+        if args.play:
+            if play_media_file(last_output):
+                print(f"  {green('[PLAY]')} Opened in default player: {last_output.name}")
+            else:
+                print(f"  {red('[ERROR]')} Could not launch default media player.")
+        if args.open:
+            reveal_target = out_dir if total > 1 else last_output
+            if reveal_in_file_manager(reveal_target):
+                print(f"  {green('[OPEN]')} Opened location: {reveal_target}")
+            else:
+                print(f"  {red('[ERROR]')} Could not open file location.")
+        if not args.no_prompt and not (args.play or args.open):
+            if total == 1:
+                prompt_post_extract_actions(last_output, show_another=False)
+            elif hasattr(sys.stdin, "isatty") and sys.stdin.isatty():
+                ans = input("\n  Open output folder now? [y/N]: ").strip().lower()
+                if ans in {"y", "yes"}:
+                    reveal_in_file_manager(out_dir)
 
     return 0 if failed == 0 else 1
 
@@ -200,6 +237,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_ext.add_argument("--batch-file", default=None, help="Text file containing URLs/paths, one per line")
     p_ext.add_argument("--proxy", default=None, help="Optional HTTP/HTTPS/SOCKS proxy URL for yt-dlp")
     p_ext.add_argument("--overwrite", action="store_true", help="Overwrite existing output file instead of renaming")
+    p_ext.add_argument("--play", action="store_true", help="Play the extracted audio immediately in your default player")
+    p_ext.add_argument("--open", action="store_true", help="Open the output file location in File Explorer")
+    p_ext.add_argument("--no-prompt", action="store_true", help="Skip the interactive Play / Open Location prompt after extraction")
     p_ext.set_defaults(func=cmd_extract)
 
     p_ana = sub.add_parser("analyze", help="Inspect media metadata and available audio streams")

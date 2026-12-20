@@ -8,7 +8,21 @@ from typing import Callable, Optional
 from . import __version__
 from .engine import FORMAT_CATALOG, ExtractionError, MediaInfo, analyze_local_file, analyze_url, check_environment, extract_from_local_file, extract_from_url
 from .security import SecurityError, is_url, parse_timestamp
-from .ui import ProgressBar, bold, cyan, dim, format_bytes, format_duration, green, play_spectrum_intro, red, yellow
+from .ui import (
+    ProgressBar,
+    bold,
+    cyan,
+    dim,
+    format_bytes,
+    format_duration,
+    green,
+    play_spectrum_intro,
+    print_result_links,
+    prompt_post_extract_actions,
+    red,
+    reveal_in_file_manager,
+    yellow,
+)
 
 
 def _strip_quotes(raw: str) -> str:
@@ -117,47 +131,55 @@ def run_interactive(default_out_dir: Path) -> int:
             return 0
 
         if choice in {"1", "2"}:
-            label = "Paste media URL" if choice == "1" else "Enter or drag local file path"
-            target = _strip_quotes(input(f"\n  {label}: "))
-            if not target:
-                print(f"  {yellow('No input provided.')}\n")
-                continue
+            while True:
+                label = "Paste media URL" if choice == "1" else "Enter or drag local file path"
+                target = _strip_quotes(input(f"\n  {label}: "))
+                if not target:
+                    print(f"  {yellow('No input provided.')}\n")
+                    break
 
-            fmt, quality = _prompt_format_and_quality()
-            t_start, t_end = _prompt_trim()
-            out_dir = _prompt_output_dir(default_out_dir)
-            custom_name = input("  Custom filename without extension (optional): ").strip() or None
+                fmt, quality = _prompt_format_and_quality()
+                t_start, t_end = _prompt_trim()
+                out_dir = _prompt_output_dir(default_out_dir)
+                custom_name = input("  Custom filename without extension (optional): ").strip() or None
 
-            bar = ProgressBar()
-            print()
-            try:
-                if is_url(target):
-                    res = extract_from_url(
-                        url=target,
-                        output_dir=out_dir,
-                        output_format=fmt,
-                        quality=quality,
-                        trim_start=t_start,
-                        trim_end=t_end,
-                        custom_name=custom_name,
-                        on_progress=bar.update,
-                    )
-                else:
-                    res = extract_from_local_file(
-                        input_path=Path(target).expanduser(),
-                        output_dir=out_dir,
-                        output_format=fmt,
-                        quality=quality,
-                        trim_start=t_start,
-                        trim_end=t_end,
-                        custom_name=custom_name,
-                        on_progress=bar.update,
-                    )
-                bar.finish(f"Saved: {res.output_path} ({format_bytes(res.file_size_bytes)})\n")
-            except (ExtractionError, SecurityError, ValueError) as exc:
-                print(f"\n  {red('[ERROR]')} {exc}\n")
-            except KeyboardInterrupt:
-                print(f"\n  {yellow('[CANCELLED]')} Job stopped by user.\n")
+                bar = ProgressBar()
+                print()
+                try:
+                    if is_url(target):
+                        res = extract_from_url(
+                            url=target,
+                            output_dir=out_dir,
+                            output_format=fmt,
+                            quality=quality,
+                            trim_start=t_start,
+                            trim_end=t_end,
+                            custom_name=custom_name,
+                            on_progress=bar.update,
+                        )
+                    else:
+                        res = extract_from_local_file(
+                            input_path=Path(target).expanduser(),
+                            output_dir=out_dir,
+                            output_format=fmt,
+                            quality=quality,
+                            trim_start=t_start,
+                            trim_end=t_end,
+                            custom_name=custom_name,
+                            on_progress=bar.update,
+                        )
+                    bar.finish()
+                    print_result_links(res.output_path, f"({res.output_format.upper()} / {res.quality}, {format_bytes(res.file_size_bytes)})")
+                    next_step = prompt_post_extract_actions(res.output_path, show_another=True)
+                    print()
+                    if next_step != "another":
+                        break
+                except (ExtractionError, SecurityError, ValueError) as exc:
+                    print(f"\n  {red('[ERROR]')} {exc}\n")
+                    break
+                except KeyboardInterrupt:
+                    print(f"\n  {yellow('[CANCELLED]')} Job stopped by user.\n")
+                    break
 
         elif choice == "3":
             raw = _strip_quotes(input("\n  Path to a .txt file with URLs/paths (one per line), or comma-separated list: "))
@@ -191,7 +213,8 @@ def run_interactive(default_out_dir: Path) -> int:
                         res = extract_from_url(target, out_dir, fmt, quality, on_progress=bar.update)
                     else:
                         res = extract_from_local_file(Path(target).expanduser(), out_dir, fmt, quality, on_progress=bar.update)
-                    bar.finish(f"Saved: {res.output_path} ({format_bytes(res.file_size_bytes)})")
+                    bar.finish()
+                    print_result_links(res.output_path, f"({format_bytes(res.file_size_bytes)})")
                     ok += 1
                 except (ExtractionError, SecurityError, ValueError) as exc:
                     print(f"\n  {red('[ERROR]')} {exc}")
@@ -199,7 +222,12 @@ def run_interactive(default_out_dir: Path) -> int:
                 except KeyboardInterrupt:
                     print(f"\n  {yellow('[CANCELLED]')} Batch stopped.")
                     break
-            print(f"\n  Summary: {green(f'{ok} succeeded')}, {red(f'{failed} failed') if failed else '0 failed'}\n")
+            print(f"\n  Summary: {green(f'{ok} succeeded')}, {red(f'{failed} failed') if failed else '0 failed'}")
+            if ok > 0:
+                open_ans = input("  Open output folder now? [y/N]: ").strip().lower()
+                if open_ans in {"y", "yes"}:
+                    reveal_in_file_manager(out_dir)
+            print()
 
         elif choice == "4":
             target = _strip_quotes(input("\n  Paste URL or local file path: "))

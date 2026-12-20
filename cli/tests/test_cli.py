@@ -11,7 +11,7 @@ from neuro_audio_cli.engine import (
     resolve_unique_output_path,
 )
 from neuro_audio_cli.main import build_parser
-from neuro_audio_cli.ui import render_spectrum_card
+from neuro_audio_cli.ui import _path_to_file_uri, render_spectrum_card, terminal_link
 from neuro_audio_cli.security import (
     SecurityError,
     detect_platform,
@@ -158,3 +158,18 @@ def test_render_spectrum_card():
     assert "NEURO AUDIO" in joined
     assert "62.5%" in joined
     assert "Converting to MP3..." in joined
+
+
+def test_file_uri_and_flags(tmp_path: Path):
+    sample = tmp_path / "my song.mp3"
+    sample.write_bytes(b"id3")
+    uri = _path_to_file_uri(sample)
+    assert uri.startswith("file:///") or uri.startswith("file://")
+    assert "my%20song.mp3" in uri
+    assert "my song.mp3" in terminal_link(sample)
+
+    parser = build_parser()
+    args = parser.parse_args(["extract", "https://youtu.be/abc", "--play", "--open", "--no-prompt"])
+    assert args.play is True
+    assert args.open is True
+    assert args.no_prompt is True
