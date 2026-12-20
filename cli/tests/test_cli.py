@@ -11,6 +11,7 @@ from neuro_audio_cli.engine import (
     resolve_unique_output_path,
 )
 from neuro_audio_cli.main import build_parser
+from neuro_audio_cli.ui import render_spectrum_card
 from neuro_audio_cli.security import (
     SecurityError,
     detect_platform,
@@ -141,3 +142,19 @@ def test_cli_parser_extract_and_analyze():
     ana = parser.parse_args(["analyze", "https://youtu.be/abc", "--json"])
     assert ana.command == "analyze"
     assert ana.json is True
+
+
+def test_render_spectrum_card():
+    lines = render_spectrum_card(
+        title="NEURO AUDIO",
+        subtitle="Converting to MP3...",
+        frame=1.5,
+        progress=62.5,
+        bands=24,
+        rows=4,
+    )
+    assert len(lines) == 9  # top + header + 4 spectrum rows + rail + subtitle + bottom
+    joined = "\n".join(lines)
+    assert "NEURO AUDIO" in joined
+    assert "62.5%" in joined
+    assert "Converting to MP3..." in joined

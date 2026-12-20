@@ -8,7 +8,7 @@ from typing import Callable, Optional
 from . import __version__
 from .engine import FORMAT_CATALOG, ExtractionError, MediaInfo, analyze_local_file, analyze_url, check_environment, extract_from_local_file, extract_from_url
 from .security import SecurityError, is_url, parse_timestamp
-from .ui import ProgressBar, bold, cyan, dim, format_bytes, format_duration, green, print_banner, red, yellow
+from .ui import ProgressBar, bold, cyan, dim, format_bytes, format_duration, green, play_spectrum_intro, red, yellow
 
 
 def _strip_quotes(raw: str) -> str:
@@ -94,7 +94,7 @@ def _print_media_info(info: MediaInfo) -> None:
 
 
 def run_interactive(default_out_dir: Path) -> int:
-    print_banner(__version__)
+    play_spectrum_intro(__version__)
 
     while True:
         print(bold("  Main Menu"))
