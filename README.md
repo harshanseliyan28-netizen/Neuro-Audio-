@@ -115,23 +115,5 @@ npm run dev
 
 Open `http://localhost:5173`. Vite proxies `/api` and `/ws` requests to `http://localhost:8000`.
 
-### 3. Deploy to Render (Single Web Service)
 
-This repository includes a root [Dockerfile](Dockerfile) and [render.yaml](render.yaml) that bundle the React frontend and FastAPI + FFmpeg + yt-dlp backend into a single Render Web Service:
 
-1. Push this repository to GitHub.
-2. In the [Render Dashboard](https://dashboard.render.com/), click **New +** -> **Blueprint** (or **Web Service**), connect your GitHub repo (`Neuro-Audio-`), and Render will automatically detect `render.yaml` / `Dockerfile`.
-3. Health check is configured at `/api/health`.
-4. **Render Environment Variables:**
-   - `MAX_CONCURRENT_JOBS`: Concurrent extractions (default `2` in `render.yaml`).
-   - `MAX_DURATION_SECONDS`: Maximum media duration in seconds (`43200` = 12 hours).
-   - `MAX_FILE_SIZE_MB` / `MAX_UPLOAD_SIZE_MB`: Maximum download/upload size (`2048` MB).
-   - `FILE_TTL_SECONDS`: Temporary file retention before cleanup (`1800` seconds).
-   - `YTDLP_PROXY` *(optional)*: Authorized HTTP/HTTPS/SOCKS4/SOCKS5 proxy URL passed only to `yt-dlp` (e.g. `http://user:pass@host:port` or `socks5://host:port`) for platforms that block cloud datacenter IPs. Never exposed in API responses, logs, or frontend code.
-   - `YTDLP_PROXY_FALLBACK_TO_DIRECT` *(optional, default `false`)*: If `true`, falls back to direct extraction when the configured proxy itself fails with a network/connection error.
-
-### 4. Split Frontend + Backend Hosting
-
-If you deploy the frontend to a static host (e.g. Vercel using `frontend/vercel.json`) and the backend to a container host (e.g. Railway, Fly.io, Render, or a VPS with Docker):
-1. Set `VITE_API_BASE_URL=https://api.yourdomain.com` when building the frontend.
-2. Set `CORS_ORIGINS=https://yourdomain.com` on the backend.
